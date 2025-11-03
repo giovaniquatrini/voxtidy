@@ -101,6 +101,8 @@ async function toggle() {
 }
 
 ui.onMic(toggle);
+// Registrar o callback para o atalho Ctrl+Space
+window.groqvoice.onToggleRecord(toggle);
 
 window.addEventListener("keydown", async (e) => {
   if (e.key === "Escape") {
