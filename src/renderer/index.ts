@@ -19,6 +19,9 @@ declare global {
     system: {
       setHotkey: (acc: string) => Promise<{ ok: boolean }>;
       hideWindow: () => Promise<void>;
+      focusWindow: () => Promise<{ ok: boolean }>;
+      enableFocus: () => Promise<{ ok: boolean }>;
+      disableFocus: () => Promise<{ ok: boolean }>;
       startDrag: (payload: {
         startX: number;
         startY: number;
@@ -28,8 +31,12 @@ declare global {
       dragWindow: (payload: { screenX: number; screenY: number }) => void;
       stopDrag: () => void;
     };
+    settingsModalOpen: boolean;
   }
 }
+
+// Inicializar a variável de controle do modal de configurações
+window.settingsModalOpen = false;
 
 const ui = createOverlay();
 mountSettings();
@@ -103,6 +110,12 @@ async function toggle() {
 ui.onMic(toggle);
 // Registrar o callback para o atalho Ctrl+Space
 window.groqvoice.onToggleRecord(toggle);
+
+// Variável para controlar se a janela de configurações está aberta
+let settingsModalOpen = false;
+
+// Não vamos mais ouvir o evento de blur dessa forma
+// O evento de blur será tratado internamente no preload para outras finalidades
 
 window.addEventListener("keydown", async (e) => {
   if (e.key === "Escape") {

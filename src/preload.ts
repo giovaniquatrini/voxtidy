@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld("system", {
   setHotkey: (accelerator: string) =>
     ipcRenderer.invoke("set-hotkey", accelerator),
   hideWindow: () => ipcRenderer.invoke("hide-window"),
+  focusWindow: () => ipcRenderer.invoke("focus-window"),
+  enableFocus: () => ipcRenderer.invoke("enable-focus"),
+  disableFocus: () => ipcRenderer.invoke("disable-focus"),
   // Funções para mover a janela
   startDrag: (payload: {
     startX: number;
@@ -26,3 +29,5 @@ contextBridge.exposeInMainWorld("system", {
     ipcRenderer.send("drag-window", payload),
   stopDrag: () => ipcRenderer.send("stop-drag"),
 });
+
+

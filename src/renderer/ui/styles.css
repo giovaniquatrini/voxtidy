@@ -114,7 +114,7 @@ html, body {
 }
 
 .gv-input:focus, .gv-select:focus, .gv-number:focus {
-  outline: none;
+  outline: 2px solid var(--brand);
   border-color: var(--brand);
 }
 

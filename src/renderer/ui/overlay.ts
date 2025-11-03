@@ -6,6 +6,9 @@ declare global {
     system: {
       setHotkey: (acc: string) => Promise<{ ok: boolean }>;
       hideWindow: () => Promise<void>;
+      focusWindow: () => Promise<{ ok: boolean }>;
+      enableFocus: () => Promise<{ ok: boolean }>;
+      disableFocus: () => Promise<{ ok: boolean }>;
       // Funções para mover a janela
       startDrag: (payload: {
         startX: number;
@@ -16,6 +19,7 @@ declare global {
       dragWindow: (payload: { screenX: number; screenY: number }) => void;
       stopDrag: () => void;
     };
+    settingsModalOpen: boolean;
   }
 }
 
@@ -104,7 +108,7 @@ export function createOverlay(): OverlayUI {
       return;
     }
 
-    // Se o clique foi na modal de configurações, não iniciar o arrasto
+    // Se o clique foi na modal de configurações (inclusive campos de entrada dentro dela), não iniciar o arrasto
     if (target === modal || target.closest(".gv-modal")) {
       return;
     }
@@ -185,9 +189,25 @@ export function createOverlay(): OverlayUI {
 
   function openSettings() {
     modal.classList.add("open");
+    // Sinalizar que a janela de configurações está aberta
+    if (window.settingsModalOpen !== undefined) {
+      window.settingsModalOpen = true;
+    }
+    // Enviar mensagem para o processo principal solicitar foco quando a modal de configurações estiver aberta
+    if (window.system && window.system.enableFocus) {
+      window.system.enableFocus();
+    }
   }
   function closeSettings() {
     modal.classList.remove("open");
+    // Sinalizar que a janela de configurações está fechada
+    if (window.settingsModalOpen !== undefined) {
+      window.settingsModalOpen = false;
+    }
+    // Enviar mensagem para o processo principal voltar ao comportamento padrão
+    if (window.system && window.system.disableFocus) {
+      window.system.disableFocus();
+    }
   }
 
   return {

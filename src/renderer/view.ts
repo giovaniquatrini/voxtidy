@@ -72,6 +72,20 @@ export function mountSettings() {
     actions
   );
 
+  // Adicionar evento para permitir o foco nos inputs da modal
+  apiKey.addEventListener('focus', (e) => {
+    e.stopPropagation();
+  });
+  hotkey.addEventListener('focus', (e) => {
+    e.stopPropagation();
+  });
+  language.addEventListener('focus', (e) => {
+    e.stopPropagation();
+  });
+  delay.addEventListener('focus', (e) => {
+    e.stopPropagation();
+  });
+
   save.onclick = async () => {
     const next = updateSettings({
       apiKey: apiKey.value.trim(),

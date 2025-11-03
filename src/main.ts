@@ -114,7 +114,7 @@ function onHotkey() {
   const w = win;
   if (!w) return;
   if (process.platform === "darwin") w.showInactive();
-  else w.showInactive();
+  else w.showInactive(); // Mantém a janela visível mas não ativa para não roubar o foco
   w.webContents.send("toggle-record");
 }
 
@@ -168,6 +168,35 @@ function setupIpc() {
     const acc = String(accelerator || "").trim() || "Control+Space";
     const ok = registerHotkey(acc);
     return { ok };
+  });
+
+  ipcMain.handle("focus-window", () => {
+    if (win) {
+      // Mostrar a janela (mas não ativa para não roubar o foco)
+      if (process.platform === "darwin") win.showInactive();
+      else win.showInactive();
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.handle("enable-focus", () => {
+    if (win) {
+      win.setFocusable(true);
+      // Usar showInactive para não roubar o foco do usuário
+      if (process.platform === "darwin") win.showInactive();
+      else win.showInactive();
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.handle("disable-focus", () => {
+    if (win) {
+      win.setFocusable(false);
+      return { ok: true };
+    }
+    return { ok: false };
   });
 }
 
@@ -224,6 +253,23 @@ if (!gotLock) {
     createTray();
     registerHotkey(currentHotkey); // default; o renderer pode trocar depois
     setupIpc();
+    
+    // Adicionar evento para gerenciar o foco da janela
+    if (win) {
+      // Quando a janela ganha foco
+      win.on('focus', () => {
+        // A janela pode receber eventos de teclado
+      });
+      
+      // Quando a janela perde foco
+      win.on('blur', () => {
+        // Este evento só deve afetar quando a janela de configurações estiver aberta
+        // Enviar mensagem para o renderer para lidar com isso
+        if (win) {
+          win.webContents.send('window-blur');
+        }
+      });
+    }
   });
 
   // mantém vivo com tray
