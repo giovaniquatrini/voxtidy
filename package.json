@@ -1,8 +1,8 @@
 {
-  "name": "a",
-  "productName": "a",
+  "name": "groqvoice-desktop",
+  "productName": "GroqVoice Desktop",
   "version": "1.0.0",
-  "description": "My Electron application description",
+  "description": "GroqVoice versão Desktop (Windows)",
   "main": ".vite/build/main.js",
   "scripts": {
     "start": "electron-forge start",
@@ -13,10 +13,10 @@
   },
   "keywords": [],
   "author": {
-    "name": "Giovani Pugliani Quatrini Souza",
-    "email": "62313066+giovaniquatrini@users.noreply.github.com"
+    "name": "Giovani Quatrini",
+    "email": "giovani.quatrini@gmail.com"
   },
-  "license": "MIT",
+  "license": "GNUGPLv3",
   "devDependencies": {
     "@electron-forge/cli": "^7.10.2",
     "@electron-forge/maker-deb": "^7.10.2",
