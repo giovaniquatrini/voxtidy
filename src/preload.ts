@@ -6,7 +6,13 @@ contextBridge.exposeInMainWorld("groqvoice", {
     ipcRenderer.on("toggle-record", listener);
     return () => ipcRenderer.removeListener("toggle-record", listener);
   },
-  // agora aceita objeto { text, paste, delayMs }
+  getApiKey: () => ipcRenderer.invoke("get-api-key"),
+  setApiKey: (apiKey: string) => ipcRenderer.invoke("set-api-key", apiKey),
+  transcribeAudio: (payload: {
+    audio: ArrayBuffer;
+    mimeType: string;
+    language: string | null;
+  }) => ipcRenderer.invoke("transcribe-audio", payload),
   pasteText: (payload: { text: string; paste: boolean; delayMs: number }) =>
     ipcRenderer.invoke("paste-text", payload),
 });
@@ -18,16 +24,4 @@ contextBridge.exposeInMainWorld("system", {
   focusWindow: () => ipcRenderer.invoke("focus-window"),
   enableFocus: () => ipcRenderer.invoke("enable-focus"),
   disableFocus: () => ipcRenderer.invoke("disable-focus"),
-  // Funções para mover a janela
-  startDrag: (payload: {
-    startX: number;
-    startY: number;
-    windowX: number;
-    windowY: number;
-  }) => ipcRenderer.send("start-drag", payload),
-  dragWindow: (payload: { screenX: number; screenY: number }) =>
-    ipcRenderer.send("drag-window", payload),
-  stopDrag: () => ipcRenderer.send("stop-drag"),
 });
-
-

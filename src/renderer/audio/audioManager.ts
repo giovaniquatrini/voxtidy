@@ -1,6 +1,13 @@
 type StartOpts = {
-  mimeType?: string; // "audio/webm;codecs=opus"
+  mimeType?: string;
 };
+
+const MIME_CANDIDATES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/ogg;codecs=opus",
+  "audio/mp4",
+];
 
 export class AudioManager {
   private rec: MediaRecorder | null = null;
@@ -14,7 +21,6 @@ export class AudioManager {
 
   async start(opts: StartOpts = {}): Promise<void> {
     if (this._recording) return;
-    const mimeType = opts.mimeType ?? "audio/webm;codecs=opus";
 
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -26,31 +32,33 @@ export class AudioManager {
       video: false,
     });
 
-    this.chunks = [];
-    this.rec = new MediaRecorder(this.stream, { mimeType });
-    this.rec.ondataavailable = (e) => this.chunks.push(e.data);
-    this.rec.start();
-    this._recording = true;
+    try {
+      this.chunks = [];
+      this.rec = new MediaRecorder(this.stream, {
+        mimeType: selectMimeType(opts.mimeType),
+      });
+      this.rec.ondataavailable = (event) => {
+        if (event.data.size > 0) this.chunks.push(event.data);
+      };
+      this.rec.start();
+      this._recording = true;
+    } catch (error) {
+      this.cleanup();
+      throw error;
+    }
   }
 
   async stop(): Promise<Blob> {
     if (!this._recording || !this.rec) throw new Error("not recording");
 
     const rec = this.rec;
-    const stream = this.stream;
     this._recording = false;
 
-    const done = new Promise<Blob>((resolve) => {
+    const done = new Promise<Blob>((resolve, reject) => {
+      rec.onerror = () => reject(new Error("Falha ao gravar audio"));
       rec.onstop = () => {
-        try {
-          stream?.getTracks().forEach((t) => t.stop());
-        } catch (e) {
-          console.error(e);
-        }
         const blob = new Blob(this.chunks, { type: rec.mimeType });
-        this.rec = null;
-        this.stream = null;
-        this.chunks = [];
+        this.cleanup();
         resolve(blob);
       };
     });
@@ -64,6 +72,23 @@ export class AudioManager {
     await this.start();
     return null;
   }
+
+  private cleanup() {
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.rec = null;
+    this.stream = null;
+    this.chunks = [];
+    this._recording = false;
+  }
+}
+
+function selectMimeType(preferred?: string): string {
+  const candidates = preferred ? [preferred, ...MIME_CANDIDATES] : MIME_CANDIDATES;
+  const supported = candidates.find((mimeType) =>
+    MediaRecorder.isTypeSupported(mimeType)
+  );
+  if (!supported) throw new Error("Formato de audio nao suportado");
+  return supported;
 }
 
 export const audioManager = new AudioManager();

@@ -19,7 +19,6 @@ function capitalizeFirst(s: string): string {
 export function postProcess(raw: string, opts: TextOptions): string {
   let t = normalizeSpaces(raw);
 
-  // Remoção simples de "ééé", "ããã" (ruído comum)
   t = t.replace(/\b([aeiouáéíóúãõ])\1{1,}\b/gi, "$1");
 
   if (opts.autoPunctuation) {

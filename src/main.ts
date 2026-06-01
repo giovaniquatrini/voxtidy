@@ -1,44 +1,56 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   globalShortcut,
   ipcMain,
-  clipboard,
-  Tray,
   Menu,
+  safeStorage,
+  screen,
+  Tray,
 } from "electron";
-import path from "path";
-import fs from "fs";
+import squirrelStartup from "electron-squirrel-startup";
 import { spawn } from "child_process";
+import fs from "fs";
+import path from "path";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
 
+type IpcResult<T = undefined> = T extends undefined
+  ? { ok: true } | { ok: false; error: string }
+  : ({ ok: true } & T) | { ok: false; error: string };
+
+type TranscribePayload = {
+  audio: ArrayBuffer | ArrayBufferView;
+  mimeType?: string;
+  language?: string | null;
+};
+
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let currentHotkey = "Control+Space";
-
-// Variáveis para controle de movimento da janela
-let isDragging = false;
-let dragStartX = 0;
-let dragStartY = 0;
-let windowStartX = 0;
-let windowStartY = 0;
+const COMPACT_SIZE = { width: 320, height: 104 };
+const SETTINGS_SIZE = { width: 390, height: 420 };
+const WINDOW_MARGIN = 16;
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 380,
-    height: 140,
+    width: COMPACT_SIZE.width,
+    height: COMPACT_SIZE.height,
     frame: false,
     alwaysOnTop: true,
     resizable: false,
     show: false,
     skipTaskbar: true,
-    focusable: false, // Adicionado para não roubar o foco
+    focusable: false,
+    transparent: true,
+    backgroundColor: "#00000000",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: false,
     },
   });
 
@@ -50,35 +62,7 @@ function createWindow() {
     );
   }
 
-  // Adicionar listeners para eventos de movimento da janela
-  setupWindowMovement();
-}
-
-function setupWindowMovement() {
-  if (!win) return;
-
-  // Listener para quando o mouse é pressionado na barra de título
-  ipcMain.on("start-drag", (event, { startX, startY, windowX, windowY }) => {
-    isDragging = true;
-    dragStartX = startX;
-    dragStartY = startY;
-    windowStartX = windowX;
-    windowStartY = windowY;
-  });
-
-  // Listener para quando o mouse é movido
-  ipcMain.on("drag-window", (event, { screenX, screenY }) => {
-    if (isDragging && win) {
-      const newX = windowStartX + (screenX - dragStartX);
-      const newY = windowStartY + (screenY - dragStartY);
-      win.setPosition(Math.round(newX), Math.round(newY));
-    }
-  });
-
-  // Listener para quando o mouse é solto
-  ipcMain.on("stop-drag", () => {
-    isDragging = false;
-  });
+  placeWindowAtBottomRight(COMPACT_SIZE);
 }
 
 function resolveAsset(...rel: string[]): string {
@@ -88,8 +72,10 @@ function resolveAsset(...rel: string[]): string {
     path.join(__dirname, ...rel),
     path.join(process.resourcesPath, ...rel),
   ];
-  for (const p of candidates) if (fs.existsSync(p)) return p;
-  throw new Error(`Asset não encontrado: ${rel.join("/")}`);
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  throw new Error(`Asset nao encontrado: ${rel.join("/")}`);
 }
 
 function createTray() {
@@ -99,105 +85,247 @@ function createTray() {
     tray.setToolTip("GroqVoice");
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: "Abrir", click: () => win?.show() },
+        { label: "Abrir", click: () => showCompactWindow() },
         { type: "separator" },
         { label: "Sair", click: () => app.quit() },
       ])
     );
-  } catch (e) {
-    console.error("[Tray] erro:", e);
+  } catch (error) {
+    console.error("[Tray] erro:", error);
     win?.show();
   }
 }
 
 function onHotkey() {
-  const w = win;
-  if (!w) return;
-  if (process.platform === "darwin") w.showInactive();
-  else w.showInactive(); // Mantém a janela visível mas não ativa para não roubar o foco
-  w.webContents.send("toggle-record");
+  const windowRef = win;
+  if (!windowRef) return;
+  placeWindowAtBottomRight(COMPACT_SIZE);
+  windowRef.showInactive();
+  windowRef.webContents.send("toggle-record");
 }
 
-function registerHotkey(accelerator: string): boolean {
+function registerHotkey(accelerator: string): IpcResult {
+  const acc = normalizeHotkey(accelerator);
+  if (!acc) return { ok: false, error: "Atalho invalido" };
+
   globalShortcut.unregisterAll();
-  const ok = globalShortcut.register(accelerator, onHotkey);
-  if (ok) currentHotkey = accelerator;
-  else console.warn(`[Hotkey] Falha ao registrar "${accelerator}"`);
-  return ok;
+  const ok = globalShortcut.register(acc, onHotkey);
+  if (!ok) return { ok: false, error: `Falha ao registrar "${acc}"` };
+
+  currentHotkey = acc;
+  return { ok: true };
 }
 
 function setupIpc() {
-  // paste-text: agora recebe { text, paste, delayMs }
+  ipcMain.handle("get-api-key", (): IpcResult<{ apiKey: string }> => {
+    try {
+      return { ok: true, apiKey: readApiKey() };
+    } catch (error) {
+      return { ok: false, error: getErrorMessage(error) };
+    }
+  });
+
+  ipcMain.handle("set-api-key", (_event, apiKey: unknown): IpcResult => {
+    try {
+      writeApiKey(validateApiKey(apiKey));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: getErrorMessage(error) };
+    }
+  });
+
   ipcMain.handle(
-    "paste-text",
-    async (
-      _evt,
-      payload: unknown
-    ): Promise<{ ok: boolean; error?: string }> => {
+    "transcribe-audio",
+    async (_event, payload: unknown): Promise<IpcResult<{ text: string }>> => {
       try {
-        const { text, paste, delayMs } = validatePastePayload(payload);
-        clipboard.writeText(text || "");
-        win?.hide();
-
-        if (!paste) return { ok: true }; // modo copiar-apenas
-
-        if (process.platform !== "win32") return { ok: true }; // TODO: mac/linux
-
-        const ms = Math.max(0, Math.min(1000, delayMs ?? 180));
-        const psCmd =
-          `$wshell = New-Object -ComObject wscript.shell; ` +
-          `Start-Sleep -Milliseconds ${ms}; ` +
-          `$wshell.SendKeys('^v')`;
-
-        await runPowershell(psCmd);
-        return { ok: true };
-      } catch (e: unknown) {
-        console.error("[paste-text] erro:", e);
-        // Verifica se é um objeto de erro e extrai a mensagem
-        const errorMessage = e instanceof Error ? e.message : String(e);
-        return { ok: false, error: errorMessage };
+        const text = await transcribeAudio(validateTranscribePayload(payload));
+        return { ok: true, text };
+      } catch (error) {
+        console.error("[transcribe-audio] erro:", error);
+        return { ok: false, error: getErrorMessage(error) };
       }
     }
   );
+
+  ipcMain.handle("paste-text", async (_event, payload: unknown): Promise<IpcResult> => {
+    try {
+      const { text, paste, delayMs } = validatePastePayload(payload);
+      clipboard.writeText(text);
+      win?.hide();
+
+      if (!paste || process.platform !== "win32") return { ok: true };
+
+      const psCmd =
+        `$wshell = New-Object -ComObject wscript.shell; ` +
+        `Start-Sleep -Milliseconds ${delayMs}; ` +
+        `$wshell.SendKeys('^v')`;
+
+      await runPowershell(psCmd);
+      return { ok: true };
+    } catch (error) {
+      console.error("[paste-text] erro:", error);
+      return { ok: false, error: getErrorMessage(error) };
+    }
+  });
 
   ipcMain.handle("hide-window", () => {
     win?.hide();
   });
 
-  ipcMain.handle("set-hotkey", (_evt, accelerator: unknown) => {
-    const acc = String(accelerator || "").trim() || "Control+Space";
-    const ok = registerHotkey(acc);
-    return { ok };
+  ipcMain.handle("set-hotkey", (_event, accelerator: unknown): IpcResult =>
+    registerHotkey(String(accelerator ?? ""))
+  );
+
+  ipcMain.handle("focus-window", (): IpcResult => {
+    if (!win) return { ok: false, error: "Janela indisponivel" };
+    showCompactWindow();
+    return { ok: true };
   });
 
-  ipcMain.handle("focus-window", () => {
-    if (win) {
-      // Mostrar a janela (mas não ativa para não roubar o foco)
-      if (process.platform === "darwin") win.showInactive();
-      else win.showInactive();
-      return { ok: true };
-    }
-    return { ok: false };
+  ipcMain.handle("enable-focus", (): IpcResult => {
+    if (!win) return { ok: false, error: "Janela indisponivel" };
+    win.setFocusable(true);
+    placeWindowAtBottomRight(SETTINGS_SIZE);
+    win.show();
+    win.focus();
+    return { ok: true };
   });
 
-  ipcMain.handle("enable-focus", () => {
-    if (win) {
-      win.setFocusable(true);
-      // Usar showInactive para não roubar o foco do usuário
-      if (process.platform === "darwin") win.showInactive();
-      else win.showInactive();
-      return { ok: true };
-    }
-    return { ok: false };
+  ipcMain.handle("disable-focus", (): IpcResult => {
+    if (!win) return { ok: false, error: "Janela indisponivel" };
+    placeWindowAtBottomRight(COMPACT_SIZE);
+    win.setFocusable(false);
+    return { ok: true };
   });
+}
 
-  ipcMain.handle("disable-focus", () => {
-    if (win) {
-      win.setFocusable(false);
-      return { ok: true };
-    }
-    return { ok: false };
+function showCompactWindow(): void {
+  if (!win) return;
+  placeWindowAtBottomRight(COMPACT_SIZE);
+  win.showInactive();
+}
+
+function placeWindowAtBottomRight(size: { width: number; height: number }): void {
+  if (!win) return;
+
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const { workArea } = display;
+  win.setBounds({
+    width: size.width,
+    height: size.height,
+    x: Math.round(workArea.x + workArea.width - size.width - WINDOW_MARGIN),
+    y: Math.round(workArea.y + workArea.height - size.height - WINDOW_MARGIN),
   });
+}
+
+function secureSettingsPath(): string {
+  return path.join(app.getPath("userData"), "secure-settings.json");
+}
+
+function readApiKey(): string {
+  const filePath = secureSettingsPath();
+  if (!fs.existsSync(filePath)) return "";
+
+  const raw = fs.readFileSync(filePath, "utf8");
+  const data = JSON.parse(raw) as { encrypted?: string };
+  if (!data.encrypted) return "";
+
+  return safeStorage.decryptString(Buffer.from(data.encrypted, "base64"));
+}
+
+function writeApiKey(apiKey: string): void {
+  const filePath = secureSettingsPath();
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+
+  if (!apiKey) {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    return;
+  }
+
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("Armazenamento seguro indisponivel neste sistema");
+  }
+
+  const encrypted = safeStorage.encryptString(apiKey).toString("base64");
+  fs.writeFileSync(filePath, JSON.stringify({ encrypted }, null, 2), "utf8");
+}
+
+function validateApiKey(value: unknown): string {
+  const apiKey = String(value ?? "").trim();
+  if (apiKey.length > 500) throw new Error("API key muito longa");
+  return apiKey;
+}
+
+function validateTranscribePayload(payload: unknown): TranscribePayload {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Audio invalido");
+  }
+
+  const obj = payload as Record<string, unknown>;
+  const audio = obj.audio;
+  if (!(audio instanceof ArrayBuffer) && !ArrayBuffer.isView(audio)) {
+    throw new Error("Audio invalido");
+  }
+
+  const language = obj.language == null ? null : String(obj.language).trim();
+  if (language && !/^[a-z]{2,8}(-[A-Za-z0-9]{2,8})?$/.test(language)) {
+    throw new Error("Idioma invalido");
+  }
+
+  return {
+    audio,
+    mimeType: String(obj.mimeType || "audio/webm"),
+    language,
+  };
+}
+
+async function transcribeAudio(payload: TranscribePayload): Promise<string> {
+  const apiKey = readApiKey();
+  if (!apiKey) throw new Error("API key ausente");
+
+  const audio = toUint8Array(payload.audio);
+  if (audio.byteLength === 0) throw new Error("Audio vazio");
+  if (audio.byteLength > 25 * 1024 * 1024) {
+    throw new Error("Audio excede o limite de 25 MB");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const form = new FormData();
+    const blob = new Blob([audio], { type: payload.mimeType || "audio/webm" });
+    form.append("file", blob, "audio.webm");
+    form.append("model", "whisper-large-v3-turbo");
+    if (payload.language) form.append("language", payload.language);
+
+    const response = await fetch(
+      "https://api.groq.com/openai/v1/audio/transcriptions",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: form,
+        signal: controller.signal,
+      }
+    );
+
+    const body = await response.text();
+    if (!response.ok) throw new Error(`Groq ${response.status}: ${body}`);
+
+    try {
+      const data = JSON.parse(body) as { text?: unknown };
+      return String(data.text ?? "");
+    } catch {
+      return body;
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("Tempo esgotado ao transcrever audio");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function validatePastePayload(payload: unknown): {
@@ -205,18 +333,36 @@ function validatePastePayload(payload: unknown): {
   paste: boolean;
   delayMs: number;
 } {
-  // Verifica se o payload é um objeto válido
   if (!payload || typeof payload !== "object") {
-    throw new Error("payload inválido");
+    throw new Error("Payload invalido");
   }
 
-  // Type assertion para acessar propriedades
   const obj = payload as Record<string, unknown>;
-
   const text = String(obj.text ?? "");
-  const paste = Boolean(obj.paste);
-  const delayMs = Number(obj.delayMs ?? 180);
-  return { text, paste, delayMs };
+  if (text.length > 20000) throw new Error("Texto muito longo");
+
+  return {
+    text,
+    paste: Boolean(obj.paste),
+    delayMs: clampNumber(Number(obj.delayMs ?? 180), 0, 1000),
+  };
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+function toUint8Array(value: ArrayBuffer | ArrayBufferView): Uint8Array {
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+}
+
+function normalizeHotkey(accelerator: string): string | null {
+  const acc = accelerator.trim() || "Control+Space";
+  if (acc.length > 80) return null;
+  if (!/^[A-Za-z0-9+_\-\s]+$/.test(acc)) return null;
+  return acc;
 }
 
 function runPowershell(cmd: string): Promise<void> {
@@ -234,47 +380,34 @@ function runPowershell(cmd: string): Promise<void> {
   });
 }
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+if (squirrelStartup) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (win) {
-      // Modificado para manter o foco na janela original
-      if (process.platform === "darwin") win.showInactive();
-      else win.showInactive();
-    }
-  });
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    app.on("second-instance", () => {
+      showCompactWindow();
+    });
 
-  app.whenReady().then(() => {
-    if (process.platform === "win32")
-      app.setAppUserModelId("com.groqvoice.desktop");
-    createWindow();
-    createTray();
-    registerHotkey(currentHotkey); // default; o renderer pode trocar depois
-    setupIpc();
-    
-    // Adicionar evento para gerenciar o foco da janela
-    if (win) {
-      // Quando a janela ganha foco
-      win.on('focus', () => {
-        // A janela pode receber eventos de teclado
-      });
-      
-      // Quando a janela perde foco
-      win.on('blur', () => {
-        // Este evento só deve afetar quando a janela de configurações estiver aberta
-        // Enviar mensagem para o renderer para lidar com isso
-        if (win) {
-          win.webContents.send('window-blur');
-        }
-      });
-    }
-  });
+    app.whenReady().then(() => {
+      if (process.platform === "win32") {
+        app.setAppUserModelId("com.groqvoice.desktop");
+      }
+      createWindow();
+      createTray();
+      registerHotkey(currentHotkey);
+      setupIpc();
+    });
 
-  // mantém vivo com tray
-  app.on("window-all-closed", () => {
-    // Previne o fechamento da aplicação quando todas as janelas são fechadas
-  });
-  app.on("will-quit", () => globalShortcut.unregisterAll());
+    app.on("window-all-closed", () => {
+      // Keep the tray app alive.
+    });
+    app.on("will-quit", () => globalShortcut.unregisterAll());
+  }
 }

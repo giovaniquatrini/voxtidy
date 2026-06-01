@@ -3,43 +3,39 @@ import { audioManager } from "./audio/audioManager";
 import { postProcess } from "./text/textManager";
 import { createOverlay } from "./ui/overlay";
 import { loadSettings } from "./settings/store";
-import { sendToGroq } from "./groqApi";
 import { mountSettings } from "./view";
+
+type Result = { ok: true } | { ok: false; error: string };
 
 declare global {
   interface Window {
     groqvoice: {
       onToggleRecord: (cb: () => void) => () => void;
+      getApiKey: () => Promise<{ ok: true; apiKey: string } | { ok: false; error: string }>;
+      setApiKey: (apiKey: string) => Promise<Result>;
+      transcribeAudio: (p: {
+        audio: ArrayBuffer;
+        mimeType: string;
+        language: string | null;
+      }) => Promise<({ ok: true; text: string } | { ok: false; error: string })>;
       pasteText: (p: {
         text: string;
         paste: boolean;
         delayMs: number;
-      }) => Promise<{ ok: boolean; error?: string }>;
+      }) => Promise<Result>;
     };
     system: {
-      setHotkey: (acc: string) => Promise<{ ok: boolean }>;
+      setHotkey: (acc: string) => Promise<Result>;
       hideWindow: () => Promise<void>;
-      focusWindow: () => Promise<{ ok: boolean }>;
-      enableFocus: () => Promise<{ ok: boolean }>;
-      disableFocus: () => Promise<{ ok: boolean }>;
-      startDrag: (payload: {
-        startX: number;
-        startY: number;
-        windowX: number;
-        windowY: number;
-      }) => void;
-      dragWindow: (payload: { screenX: number; screenY: number }) => void;
-      stopDrag: () => void;
+      focusWindow: () => Promise<Result>;
+      enableFocus: () => Promise<Result>;
+      disableFocus: () => Promise<Result>;
     };
-    settingsModalOpen: boolean;
   }
 }
 
-// Inicializar a variável de controle do modal de configurações
-window.settingsModalOpen = false;
-
 const ui = createOverlay();
-mountSettings();
+void mountSettings(() => ui.closeSettings());
 
 ui.onSettings(() => ui.openSettings());
 
@@ -54,50 +50,63 @@ function startTimer() {
     200
   );
 }
+
 function stopTimer() {
   if (timerId) window.clearInterval(timerId);
   timerId = null;
 }
 
 async function startRecording() {
-  ui.setState("recording", "Falando…");
+  ui.setState("recording", "Falando...");
   await audioManager.start();
   startTimer();
 }
 
 async function stopRecordingAndSend() {
   try {
-    ui.setState("sending", "Transcrevendo…");
+    ui.setState("sending", "Transcrevendo...");
     stopTimer();
     const blob = await audioManager.stop();
-    const textRaw = await sendToGroq(blob);
-
     const cfg = loadSettings();
-    const text = postProcess(textRaw, { autoPunctuation: cfg.autoPunctuation });
 
-    const res = await window.groqvoice.pasteText({
+    const transcription = await window.groqvoice.transcribeAudio({
+      audio: await blob.arrayBuffer(),
+      mimeType: blob.type || "audio/webm",
+      language: cfg.language,
+    });
+    if ("error" in transcription) throw new Error(transcription.error);
+
+    const text = postProcess(transcription.text, {
+      autoPunctuation: cfg.autoPunctuation,
+    });
+
+    const pasteResult = await window.groqvoice.pasteText({
       text,
       paste: cfg.autoPaste,
       delayMs: cfg.autoPasteDelayMs,
     });
 
     ui.setState(
-      res.ok ? "done" : "error",
-      res.ok ? "Concluído" : res.error || "Falha"
+      pasteResult.ok ? "done" : "error",
+      "error" in pasteResult ? pasteResult.error : "Concluido"
     );
 
-    setTimeout(() => window.system.hideWindow(), 150);
-  } catch (e: unknown) {
-    ui.setState("error", String((e && (e as Error).message) || e));
+    if (!("error" in pasteResult)) setTimeout(() => window.system.hideWindow(), 150);
+  } catch (error: unknown) {
+    ui.setState("error", error instanceof Error ? error.message : String(error));
   } finally {
     stopTimer();
   }
 }
 
+async function hasApiKey(): Promise<boolean> {
+  const result = await window.groqvoice.getApiKey();
+  return result.ok && Boolean(result.apiKey);
+}
+
 async function toggle() {
-  const cfg = loadSettings();
   if (!audioManager.recording) {
-    if (!cfg.apiKey) {
+    if (!(await hasApiKey())) {
       ui.openSettings();
       return;
     }
@@ -107,23 +116,22 @@ async function toggle() {
   }
 }
 
-ui.onMic(toggle);
-// Registrar o callback para o atalho Ctrl+Space
-window.groqvoice.onToggleRecord(toggle);
+ui.onMic(() => {
+  void toggle();
+});
+window.groqvoice.onToggleRecord(() => {
+  void toggle();
+});
 
-// Variável para controlar se a janela de configurações está aberta
-let settingsModalOpen = false;
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
 
-// Não vamos mais ouvir o evento de blur dessa forma
-// O evento de blur será tratado internamente no preload para outras finalidades
-
-window.addEventListener("keydown", async (e) => {
-  if (e.key === "Escape") {
+  void (async () => {
     if (audioManager.recording) {
       stopTimer();
       await audioManager.stop();
       ui.setState("idle", "Cancelado");
     }
     await window.system.hideWindow();
-  }
+  })();
 });
