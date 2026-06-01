@@ -25,6 +25,8 @@ declare global {
       }) => Promise<Result>;
     };
     system: {
+      onOpenSettings: (cb: () => void) => () => void;
+      onCloseSettings: (cb: () => void) => () => void;
       setHotkey: (acc: string) => Promise<Result>;
       hideWindow: () => Promise<void>;
       focusWindow: () => Promise<Result>;
@@ -35,9 +37,38 @@ declare global {
 }
 
 const ui = createOverlay();
-void mountSettings(() => ui.closeSettings());
+let autoHideTimer: number | null = null;
 
-ui.onSettings(() => ui.openSettings());
+function clearAutoHide() {
+  if (autoHideTimer) window.clearTimeout(autoHideTimer);
+  autoHideTimer = null;
+}
+
+function scheduleAutoHide(delayMs = 5000) {
+  clearAutoHide();
+  autoHideTimer = window.setTimeout(() => {
+    autoHideTimer = null;
+    void window.system.hideWindow();
+  }, delayMs);
+}
+
+void mountSettings({
+  closeSettings: () => ui.closeSettings(),
+  onSaved: () => {
+    ui.setState("idle", "Configuracoes salvas");
+    ui.setToast("Configuracoes salvas");
+    scheduleAutoHide();
+  },
+});
+
+function openSettings() {
+  clearAutoHide();
+  ui.openSettings();
+}
+
+ui.onSettings(openSettings);
+window.system.onOpenSettings(openSettings);
+window.system.onCloseSettings(() => ui.closeSettings());
 
 let t0 = 0;
 let timerId: number | null = null;
@@ -57,6 +88,7 @@ function stopTimer() {
 }
 
 async function startRecording() {
+  clearAutoHide();
   ui.setState("recording", "Falando...");
   await audioManager.start();
   startTimer();
@@ -127,6 +159,12 @@ window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
 
   void (async () => {
+    clearAutoHide();
+    if (ui.isSettingsOpen()) {
+      ui.closeSettings();
+      return;
+    }
+
     if (audioManager.recording) {
       stopTimer();
       await audioManager.stop();

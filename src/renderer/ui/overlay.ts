@@ -9,6 +9,7 @@ export type OverlayUI = {
   setToast: (msg: string) => void;
   openSettings: () => void;
   closeSettings: () => void;
+  isSettingsOpen: () => boolean;
 };
 
 export function createOverlay(): OverlayUI {
@@ -95,8 +96,13 @@ export function createOverlay(): OverlayUI {
   }
 
   function closeSettings() {
+    if (!isSettingsOpen()) return;
     modal.classList.remove("open");
     void window.system.disableFocus();
+  }
+
+  function isSettingsOpen() {
+    return modal.classList.contains("open");
   }
 
   return {
@@ -108,5 +114,6 @@ export function createOverlay(): OverlayUI {
     setToast,
     openSettings,
     closeSettings,
+    isSettingsOpen,
   };
 }

@@ -18,6 +18,16 @@ contextBridge.exposeInMainWorld("groqvoice", {
 });
 
 contextBridge.exposeInMainWorld("system", {
+  onOpenSettings: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on("open-settings", listener);
+    return () => ipcRenderer.removeListener("open-settings", listener);
+  },
+  onCloseSettings: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on("close-settings", listener);
+    return () => ipcRenderer.removeListener("close-settings", listener);
+  },
   setHotkey: (accelerator: string) =>
     ipcRenderer.invoke("set-hotkey", accelerator),
   hideWindow: () => ipcRenderer.invoke("hide-window"),

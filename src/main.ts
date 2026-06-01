@@ -30,9 +30,16 @@ type TranscribePayload = {
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let currentHotkey = "Control+Space";
+let settingsVisible = false;
+let compactAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
+let ignoreSettingsBlurUntil = 0;
 const COMPACT_SIZE = { width: 320, height: 104 };
 const SETTINGS_SIZE = { width: 390, height: 420 };
 const WINDOW_MARGIN = 16;
+const COMPACT_AUTO_HIDE_MS = 5000;
+const TRAY_SETTINGS_DELAY_MS = 250;
+const SETTINGS_OPEN_EVENT_DELAY_MS = 150;
+const SETTINGS_BLUR_GRACE_MS = 1000;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -63,6 +70,21 @@ function createWindow() {
   }
 
   placeWindowAtBottomRight(COMPACT_SIZE);
+
+  win.on("blur", () => {
+    if (Date.now() < ignoreSettingsBlurUntil) return;
+    if (settingsVisible) win?.webContents.send("close-settings");
+  });
+
+  win.webContents.on("before-input-event", (event, input) => {
+    if (input.key !== "Escape" || input.type !== "keyDown") return;
+    event.preventDefault();
+    if (settingsVisible) {
+      win?.webContents.send("close-settings");
+      return;
+    }
+    hideWindow();
+  });
 }
 
 function resolveAsset(...rel: string[]): string {
@@ -85,7 +107,11 @@ function createTray() {
     tray.setToolTip("GroqVoice");
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: "Abrir", click: () => showCompactWindow() },
+        { label: "Abrir", click: () => showCompactWindow({ autoHide: true }) },
+        {
+          label: "Configuracoes",
+          click: () => setTimeout(openSettingsWindow, TRAY_SETTINGS_DELAY_MS),
+        },
         { type: "separator" },
         { label: "Sair", click: () => app.quit() },
       ])
@@ -99,6 +125,7 @@ function createTray() {
 function onHotkey() {
   const windowRef = win;
   if (!windowRef) return;
+  clearCompactAutoHide();
   placeWindowAtBottomRight(COMPACT_SIZE);
   windowRef.showInactive();
   windowRef.webContents.send("toggle-record");
@@ -151,7 +178,7 @@ function setupIpc() {
     try {
       const { text, paste, delayMs } = validatePastePayload(payload);
       clipboard.writeText(text);
-      win?.hide();
+      hideWindow();
 
       if (!paste || process.platform !== "win32") return { ok: true };
 
@@ -169,7 +196,7 @@ function setupIpc() {
   });
 
   ipcMain.handle("hide-window", () => {
-    win?.hide();
+    hideWindow();
   });
 
   ipcMain.handle("set-hotkey", (_event, accelerator: unknown): IpcResult =>
@@ -178,31 +205,75 @@ function setupIpc() {
 
   ipcMain.handle("focus-window", (): IpcResult => {
     if (!win) return { ok: false, error: "Janela indisponivel" };
-    showCompactWindow();
+    showCompactWindow({ autoHide: true });
     return { ok: true };
   });
 
   ipcMain.handle("enable-focus", (): IpcResult => {
     if (!win) return { ok: false, error: "Janela indisponivel" };
-    win.setFocusable(true);
-    placeWindowAtBottomRight(SETTINGS_SIZE);
-    win.show();
-    win.focus();
+    showSettingsWindow();
     return { ok: true };
   });
 
   ipcMain.handle("disable-focus", (): IpcResult => {
     if (!win) return { ok: false, error: "Janela indisponivel" };
+    settingsVisible = false;
     placeWindowAtBottomRight(COMPACT_SIZE);
     win.setFocusable(false);
+    scheduleCompactAutoHide();
     return { ok: true };
   });
 }
 
-function showCompactWindow(): void {
+function showCompactWindow(options: { autoHide?: boolean } = {}): void {
   if (!win) return;
+  settingsVisible = false;
   placeWindowAtBottomRight(COMPACT_SIZE);
   win.showInactive();
+  if (options.autoHide) scheduleCompactAutoHide();
+}
+
+function openSettingsWindow(): void {
+  if (!win) return;
+  showSettingsWindow();
+  sendOpenSettings();
+  setTimeout(sendOpenSettings, SETTINGS_OPEN_EVENT_DELAY_MS);
+}
+
+function showSettingsWindow(): void {
+  if (!win) return;
+  clearCompactAutoHide();
+  settingsVisible = true;
+  ignoreSettingsBlurUntil = Date.now() + SETTINGS_BLUR_GRACE_MS;
+  win.setFocusable(true);
+  placeWindowAtCenter(SETTINGS_SIZE);
+  win.show();
+  win.moveTop();
+  win.focus();
+}
+
+function sendOpenSettings(): void {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send("open-settings");
+}
+
+function hideWindow(): void {
+  clearCompactAutoHide();
+  settingsVisible = false;
+  win?.hide();
+}
+
+function scheduleCompactAutoHide(): void {
+  clearCompactAutoHide();
+  compactAutoHideTimer = setTimeout(() => {
+    compactAutoHideTimer = null;
+    if (!settingsVisible) win?.hide();
+  }, COMPACT_AUTO_HIDE_MS);
+}
+
+function clearCompactAutoHide(): void {
+  if (compactAutoHideTimer) clearTimeout(compactAutoHideTimer);
+  compactAutoHideTimer = null;
 }
 
 function placeWindowAtBottomRight(size: { width: number; height: number }): void {
@@ -215,6 +286,19 @@ function placeWindowAtBottomRight(size: { width: number; height: number }): void
     height: size.height,
     x: Math.round(workArea.x + workArea.width - size.width - WINDOW_MARGIN),
     y: Math.round(workArea.y + workArea.height - size.height - WINDOW_MARGIN),
+  });
+}
+
+function placeWindowAtCenter(size: { width: number; height: number }): void {
+  if (!win) return;
+
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const { workArea } = display;
+  win.setBounds({
+    width: size.width,
+    height: size.height,
+    x: Math.round(workArea.x + (workArea.width - size.width) / 2),
+    y: Math.round(workArea.y + (workArea.height - size.height) / 2),
   });
 }
 
@@ -392,7 +476,7 @@ if (squirrelStartup) {
     app.quit();
   } else {
     app.on("second-instance", () => {
-      showCompactWindow();
+      showCompactWindow({ autoHide: true });
     });
 
     app.whenReady().then(() => {

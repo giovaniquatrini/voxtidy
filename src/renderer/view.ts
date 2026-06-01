@@ -4,7 +4,12 @@ import {
   updateSettings,
 } from "./settings/store";
 
-export async function mountSettings(closeSettings: () => void) {
+type SettingsHandlers = {
+  closeSettings: () => void;
+  onSaved: () => void;
+};
+
+export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers) {
   const modal = document.getElementById("gv-settings-modal");
   if (!modal) {
     console.error("Elemento gv-settings-modal nao encontrado");
@@ -57,22 +62,33 @@ export async function mountSettings(closeSettings: () => void) {
   );
 
   save.onclick = async () => {
-    const keyResult = await window.groqvoice.setApiKey(apiKey.value.trim());
-    if ("error" in keyResult) {
-      toast(keyResult.error);
-      return;
+    setSaving(true);
+    try {
+      const keyResult = await window.groqvoice.setApiKey(apiKey.value.trim());
+      if ("error" in keyResult) {
+        toast(keyResult.error);
+        return;
+      }
+
+      const next = updateSettings({
+        hotkey: hotkey.value.trim() || "Control+Space",
+        language: language.value.trim() ? language.value.trim() : null,
+        autoPaste: autoPaste.checked,
+        autoPasteDelayMs: clamp(Number(delay.value), 50, 500),
+        autoPunctuation: autoPunct.checked,
+      });
+
+      const hotkeyResult = await window.system.setHotkey(next.hotkey);
+      if ("error" in hotkeyResult) {
+        toast(hotkeyResult.error);
+        return;
+      }
+
+      closeSettings();
+      onSaved();
+    } finally {
+      setSaving(false);
     }
-
-    const next = updateSettings({
-      hotkey: hotkey.value.trim() || "Control+Space",
-      language: language.value.trim() ? language.value.trim() : null,
-      autoPaste: autoPaste.checked,
-      autoPasteDelayMs: clamp(Number(delay.value) || 180, 50, 500),
-      autoPunctuation: autoPunct.checked,
-    });
-
-    const hotkeyResult = await window.system.setHotkey(next.hotkey);
-    toast("error" in hotkeyResult ? hotkeyResult.error : "Configuracoes salvas");
   };
 
   close.onclick = closeSettings;
@@ -127,6 +143,12 @@ export async function mountSettings(closeSettings: () => void) {
     t.textContent = msg;
     t.classList.add("show");
     setTimeout(() => t.classList.remove("show"), 1800);
+  }
+
+  function setSaving(saving: boolean) {
+    save.disabled = saving;
+    close.disabled = saving;
+    save.textContent = saving ? "Salvando..." : "Salvar";
   }
 }
 
