@@ -1,9 +1,17 @@
 {
-  "name": "groqvoice-desktop",
-  "productName": "GroqVoice Desktop",
+  "name": "voxtidy",
+  "productName": "VoxTidy",
   "version": "1.0.0",
-  "description": "GroqVoice versao Desktop (Windows)",
+  "description": "Windows voice typing that cleans messy speech before paste.",
   "main": ".vite/build/main.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/giovaniquatrini/voxtidy.git"
+  },
+  "bugs": {
+    "url": "https://github.com/giovaniquatrini/voxtidy/issues"
+  },
+  "homepage": "https://github.com/giovaniquatrini/voxtidy#readme",
   "scripts": {
     "start": "electron-forge start",
     "package": "electron-forge package",
@@ -11,9 +19,18 @@
     "publish": "electron-forge publish",
     "lint": "eslint --ext .ts,.tsx .",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && npm run lint"
+    "test:cleanup": "node scripts/run-cleanup-tests.cjs",
+    "test": "npm run typecheck && npm run lint && npm run test:cleanup"
   },
-  "keywords": [],
+  "keywords": [
+    "dictation",
+    "speech-to-text",
+    "voice-typing",
+    "groq",
+    "whisper",
+    "windows",
+    "electron"
+  ],
   "author": {
     "name": "Giovani Quatrini",
     "email": "giovani.quatrini@gmail.com"

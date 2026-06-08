@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld("groqvoice", {
     mimeType: string;
     language: string | null;
   }) => ipcRenderer.invoke("transcribe-audio", payload),
+  cleanTranscript: (payload: {
+    text: string;
+    glossary: Array<{ from: string; to: string }>;
+  }) => ipcRenderer.invoke("clean-transcript", payload),
   pasteText: (payload: { text: string; paste: boolean; delayMs: number }) =>
     ipcRenderer.invoke("paste-text", payload),
 });

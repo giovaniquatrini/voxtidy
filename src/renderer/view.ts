@@ -3,6 +3,7 @@ import {
   loadSettings,
   updateSettings,
 } from "./settings/store";
+import type { CleanupMode, GlossaryEntry } from "./text/textManager";
 
 type SettingsHandlers = {
   closeSettings: () => void;
@@ -12,7 +13,7 @@ type SettingsHandlers = {
 export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers) {
   const modal = document.getElementById("gv-settings-modal");
   if (!modal) {
-    console.error("Elemento gv-settings-modal nao encontrado");
+    console.error("Settings modal not found");
     return;
   }
   modal.innerHTML = "";
@@ -22,42 +23,47 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
 
   const title = document.createElement("div");
   title.className = "gv-modal-title";
-  title.textContent = "Configuracoes";
-  modal.appendChild(title);
-
-  const row = (label: string, input: HTMLElement) => {
-    const r = document.createElement("div");
-    r.className = "gv-row";
-    const l = document.createElement("div");
-    l.textContent = label;
-    r.append(l, input);
-    return r;
-  };
+  title.textContent = "VoxTidy Settings";
 
   const apiKey = elInput("password", savedApiKey);
+  apiKey.placeholder = "Groq API key";
+
   const hotkey = elInput("text", cfg.hotkey);
-  const language = elInput(
-    "text",
-    cfg.language ?? "",
-    "pt / en / vazio (auto)"
-  );
+  const language = elInput("text", cfg.language ?? "");
+  language.placeholder = "pt / en / empty";
+
+  const cleanupMode = elSelect<CleanupMode>([
+    ["light", "Light"],
+    ["smart", "Smart"],
+    ["off", "Off"],
+  ]);
+  cleanupMode.value = cfg.cleanupMode;
+
   const autoPaste = elCheckbox(cfg.autoPaste);
   const delay = elNumber(cfg.autoPasteDelayMs, 50, 500, 10);
   const autoPunct = elCheckbox(cfg.autoPunctuation);
+  const glossary = elTextarea(formatGlossary(cfg.glossary));
 
   const actions = document.createElement("div");
   actions.className = "gv-actions";
-  const save = button("Salvar", "primary");
-  const close = button("Fechar", "secondary");
+  const save = button("Save", "primary");
+  const close = button("Close", "secondary");
   actions.append(save, close);
 
   modal.append(
-    row("API Key", apiKey),
-    row("Atalho", hotkey),
-    row("Idioma", language),
-    row("Colar automatico", wrap(autoPaste)),
-    row("Delay colagem (ms)", delay),
-    row("Pontuacao automatica", wrap(autoPunct)),
+    title,
+    section("Core", [
+      row("API key", apiKey),
+      row("Hotkey", hotkey),
+      row("Language", language),
+      row("Auto paste", wrap(autoPaste)),
+      row("Paste delay", delay),
+    ]),
+    section("Cleanup", [
+      row("Mode", cleanupMode),
+      row("Punctuation", wrap(autoPunct)),
+      row("Glossary", glossary),
+    ]),
     actions
   );
 
@@ -76,6 +82,8 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
         autoPaste: autoPaste.checked,
         autoPasteDelayMs: clamp(Number(delay.value), 50, 500),
         autoPunctuation: autoPunct.checked,
+        cleanupMode: cleanupMode.value as CleanupMode,
+        glossary: parseGlossary(glossary.value),
       });
 
       const hotkeyResult = await window.system.setHotkey(next.hotkey);
@@ -93,63 +101,125 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
 
   close.onclick = closeSettings;
 
-  function elInput(type: string, value = "", placeholder = "") {
-    const i = document.createElement("input");
-    i.className = "gv-input";
-    i.type = type;
-    i.value = value;
-    if (placeholder) i.placeholder = placeholder;
-    return i;
+  function section(label: string, rows: HTMLElement[]) {
+    const fieldset = document.createElement("section");
+    fieldset.className = "gv-section";
+    const heading = document.createElement("div");
+    heading.className = "gv-section-title";
+    heading.textContent = label;
+    fieldset.append(heading, ...rows);
+    return fieldset;
+  }
+
+  function row(label: string, input: HTMLElement) {
+    const r = document.createElement("label");
+    r.className = "gv-row";
+    const l = document.createElement("span");
+    l.textContent = label;
+    r.append(l, input);
+    return r;
+  }
+
+  function elInput(type: string, value = "") {
+    const input = document.createElement("input");
+    input.className = "gv-input";
+    input.type = type;
+    input.value = value;
+    return input;
   }
 
   function elCheckbox(checked = false) {
-    const c = document.createElement("input");
-    c.type = "checkbox";
-    c.checked = checked;
-    return c;
+    const input = document.createElement("input");
+    input.className = "gv-checkbox";
+    input.type = "checkbox";
+    input.checked = checked;
+    return input;
   }
 
   function elNumber(value: number, min: number, max: number, step: number) {
-    const n = document.createElement("input");
-    n.className = "gv-number";
-    n.type = "number";
-    n.value = String(value);
-    n.min = String(min);
-    n.max = String(max);
-    n.step = String(step);
-    return n;
+    const input = document.createElement("input");
+    input.className = "gv-number";
+    input.type = "number";
+    input.value = String(value);
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    return input;
+  }
+
+  function elSelect<T extends string>(items: Array<[T, string]>) {
+    const select = document.createElement("select");
+    select.className = "gv-select";
+    for (const [value, label] of items) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    return select;
+  }
+
+  function elTextarea(value: string) {
+    const textarea = document.createElement("textarea");
+    textarea.className = "gv-textarea";
+    textarea.value = value;
+    textarea.placeholder = "wrong term => correct term";
+    textarea.spellcheck = false;
+    return textarea;
   }
 
   function button(text: string, type: "primary" | "secondary" = "primary") {
-    const b = document.createElement("button");
-    b.className = type === "primary" ? "gv-btn-primary" : "gv-btn-secondary";
-    b.textContent = text;
-    return b;
+    const btn = document.createElement("button");
+    btn.className = type === "primary" ? "gv-btn-primary" : "gv-btn-secondary";
+    btn.textContent = text;
+    return btn;
   }
 
   function wrap(el: HTMLElement) {
-    const d = document.createElement("div");
-    d.append(el);
-    return d;
+    const div = document.createElement("div");
+    div.className = "gv-control-wrap";
+    div.append(el);
+    return div;
   }
 
-  function clamp(n: number, a: number, b: number) {
-    return Math.max(a, Math.min(b, n));
+  function clamp(value: number, min: number, max: number) {
+    return Math.max(min, Math.min(max, value));
   }
 
   function toast(msg: string) {
-    const t = document.querySelector(".gv-toast") as HTMLElement | null;
-    if (!t) return;
-    t.textContent = msg;
-    t.classList.add("show");
-    setTimeout(() => t.classList.remove("show"), 1800);
+    const el = document.querySelector(".gv-toast") as HTMLElement | null;
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    setTimeout(() => el.classList.remove("show"), 1800);
   }
 
   function setSaving(saving: boolean) {
     save.disabled = saving;
     close.disabled = saving;
-    save.textContent = saving ? "Salvando..." : "Salvar";
+    save.textContent = saving ? "Saving..." : "Save";
   }
+}
+
+function parseGlossary(value: string): GlossaryEntry[] {
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const separator = line.includes("=>") ? "=>" : ",";
+      const [from = "", to = ""] = line.split(separator);
+      return {
+        from: from.trim(),
+        to: to.trim(),
+      };
+    })
+    .filter((entry) => entry.from && entry.to)
+    .slice(0, 100);
+}
+
+function formatGlossary(glossary: GlossaryEntry[]): string {
+  return glossary.map((entry) => `${entry.from} => ${entry.to}`).join("\n");
 }
 
 async function loadApiKey(): Promise<string> {

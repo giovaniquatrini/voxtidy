@@ -55,7 +55,7 @@ export class AudioManager {
     this._recording = false;
 
     const done = new Promise<Blob>((resolve, reject) => {
-      rec.onerror = () => reject(new Error("Falha ao gravar audio"));
+      rec.onerror = () => reject(new Error("Failed to record audio"));
       rec.onstop = () => {
         const blob = new Blob(this.chunks, { type: rec.mimeType });
         this.cleanup();
@@ -87,7 +87,7 @@ function selectMimeType(preferred?: string): string {
   const supported = candidates.find((mimeType) =>
     MediaRecorder.isTypeSupported(mimeType)
   );
-  if (!supported) throw new Error("Formato de audio nao suportado");
+  if (!supported) throw new Error("Unsupported audio format");
   return supported;
 }
 

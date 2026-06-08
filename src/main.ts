@@ -27,6 +27,16 @@ type TranscribePayload = {
   language?: string | null;
 };
 
+type GlossaryEntry = {
+  from: string;
+  to: string;
+};
+
+type CleanTranscriptPayload = {
+  text: string;
+  glossary: GlossaryEntry[];
+};
+
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let currentHotkey = "Control+Space";
@@ -34,12 +44,14 @@ let settingsVisible = false;
 let compactAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 let ignoreSettingsBlurUntil = 0;
 const COMPACT_SIZE = { width: 320, height: 104 };
-const SETTINGS_SIZE = { width: 390, height: 420 };
+const SETTINGS_SIZE = { width: 540, height: 640 };
 const WINDOW_MARGIN = 16;
 const COMPACT_AUTO_HIDE_MS = 5000;
 const TRAY_SETTINGS_DELAY_MS = 250;
 const SETTINGS_OPEN_EVENT_DELAY_MS = 150;
 const SETTINGS_BLUR_GRACE_MS = 1000;
+const GROQ_TRANSCRIPTION_MODEL = "whisper-large-v3-turbo";
+const GROQ_CLEANUP_MODEL = "llama-3.3-70b-versatile";
 
 function createWindow() {
   win = new BrowserWindow({
@@ -97,27 +109,27 @@ function resolveAsset(...rel: string[]): string {
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
   }
-  throw new Error(`Asset nao encontrado: ${rel.join("/")}`);
+  throw new Error(`Asset not found: ${rel.join("/")}`);
 }
 
 function createTray() {
   try {
-    const iconPath = resolveAsset("assets", "icon.png");
+    const iconPath = resolveAsset("assets", "icon.ico");
     tray = new Tray(iconPath);
-    tray.setToolTip("GroqVoice");
+    tray.setToolTip("VoxTidy");
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: "Abrir", click: () => showCompactWindow({ autoHide: true }) },
+        { label: "Open", click: () => showCompactWindow({ autoHide: true }) },
         {
-          label: "Configuracoes",
+          label: "Settings",
           click: () => setTimeout(openSettingsWindow, TRAY_SETTINGS_DELAY_MS),
         },
         { type: "separator" },
-        { label: "Sair", click: () => app.quit() },
+        { label: "Quit", click: () => app.quit() },
       ])
     );
   } catch (error) {
-    console.error("[Tray] erro:", error);
+    console.error("[Tray] error:", error);
     win?.show();
   }
 }
@@ -133,11 +145,11 @@ function onHotkey() {
 
 function registerHotkey(accelerator: string): IpcResult {
   const acc = normalizeHotkey(accelerator);
-  if (!acc) return { ok: false, error: "Atalho invalido" };
+  if (!acc) return { ok: false, error: "Invalid shortcut" };
 
   globalShortcut.unregisterAll();
   const ok = globalShortcut.register(acc, onHotkey);
-  if (!ok) return { ok: false, error: `Falha ao registrar "${acc}"` };
+  if (!ok) return { ok: false, error: `Failed to register "${acc}"` };
 
   currentHotkey = acc;
   return { ok: true };
@@ -168,7 +180,20 @@ function setupIpc() {
         const text = await transcribeAudio(validateTranscribePayload(payload));
         return { ok: true, text };
       } catch (error) {
-        console.error("[transcribe-audio] erro:", error);
+        console.error("[transcribe-audio] error:", error);
+        return { ok: false, error: getErrorMessage(error) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    "clean-transcript",
+    async (_event, payload: unknown): Promise<IpcResult<{ text: string }>> => {
+      try {
+        const text = await cleanTranscript(validateCleanTranscriptPayload(payload));
+        return { ok: true, text };
+      } catch (error) {
+        console.error("[clean-transcript] error:", error);
         return { ok: false, error: getErrorMessage(error) };
       }
     }
@@ -190,7 +215,7 @@ function setupIpc() {
       await runPowershell(psCmd);
       return { ok: true };
     } catch (error) {
-      console.error("[paste-text] erro:", error);
+      console.error("[paste-text] error:", error);
       return { ok: false, error: getErrorMessage(error) };
     }
   });
@@ -204,19 +229,19 @@ function setupIpc() {
   );
 
   ipcMain.handle("focus-window", (): IpcResult => {
-    if (!win) return { ok: false, error: "Janela indisponivel" };
+    if (!win) return { ok: false, error: "Window unavailable" };
     showCompactWindow({ autoHide: true });
     return { ok: true };
   });
 
   ipcMain.handle("enable-focus", (): IpcResult => {
-    if (!win) return { ok: false, error: "Janela indisponivel" };
+    if (!win) return { ok: false, error: "Window unavailable" };
     showSettingsWindow();
     return { ok: true };
   });
 
   ipcMain.handle("disable-focus", (): IpcResult => {
-    if (!win) return { ok: false, error: "Janela indisponivel" };
+    if (!win) return { ok: false, error: "Window unavailable" };
     settingsVisible = false;
     placeWindowAtBottomRight(COMPACT_SIZE);
     win.setFocusable(false);
@@ -327,7 +352,7 @@ function writeApiKey(apiKey: string): void {
   }
 
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("Armazenamento seguro indisponivel neste sistema");
+    throw new Error("Secure storage is unavailable on this system");
   }
 
   const encrypted = safeStorage.encryptString(apiKey).toString("base64");
@@ -336,24 +361,24 @@ function writeApiKey(apiKey: string): void {
 
 function validateApiKey(value: unknown): string {
   const apiKey = String(value ?? "").trim();
-  if (apiKey.length > 500) throw new Error("API key muito longa");
+  if (apiKey.length > 500) throw new Error("API key is too long");
   return apiKey;
 }
 
 function validateTranscribePayload(payload: unknown): TranscribePayload {
   if (!payload || typeof payload !== "object") {
-    throw new Error("Audio invalido");
+    throw new Error("Invalid audio");
   }
 
   const obj = payload as Record<string, unknown>;
   const audio = obj.audio;
   if (!(audio instanceof ArrayBuffer) && !ArrayBuffer.isView(audio)) {
-    throw new Error("Audio invalido");
+    throw new Error("Invalid audio");
   }
 
   const language = obj.language == null ? null : String(obj.language).trim();
   if (language && !/^[a-z]{2,8}(-[A-Za-z0-9]{2,8})?$/.test(language)) {
-    throw new Error("Idioma invalido");
+    throw new Error("Invalid language");
   }
 
   return {
@@ -363,14 +388,50 @@ function validateTranscribePayload(payload: unknown): TranscribePayload {
   };
 }
 
+function validateCleanTranscriptPayload(payload: unknown): CleanTranscriptPayload {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Invalid cleanup payload");
+  }
+
+  const obj = payload as Record<string, unknown>;
+  const text = String(obj.text ?? "").trim();
+  if (!text) throw new Error("Text is empty");
+  if (text.length > 20000) throw new Error("Text is too long");
+
+  return {
+    text,
+    glossary: validateGlossary(obj.glossary),
+  };
+}
+
+function validateGlossary(value: unknown): GlossaryEntry[] {
+  if (!Array.isArray(value)) return [];
+
+  const entries: GlossaryEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const from = String(obj.from ?? "").replace(/\s+/g, " ").trim();
+    const to = String(obj.to ?? "").replace(/\s+/g, " ").trim();
+    const key = from.toLocaleLowerCase();
+    if (!from || !to || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({ from, to });
+  }
+
+  return entries.slice(0, 100);
+}
+
 async function transcribeAudio(payload: TranscribePayload): Promise<string> {
   const apiKey = readApiKey();
-  if (!apiKey) throw new Error("API key ausente");
+  if (!apiKey) throw new Error("Missing API key");
 
   const audio = toUint8Array(payload.audio);
-  if (audio.byteLength === 0) throw new Error("Audio vazio");
+  if (audio.byteLength === 0) throw new Error("Audio is empty");
   if (audio.byteLength > 25 * 1024 * 1024) {
-    throw new Error("Audio excede o limite de 25 MB");
+    throw new Error("Audio exceeds the 25 MB limit");
   }
 
   const controller = new AbortController();
@@ -380,7 +441,7 @@ async function transcribeAudio(payload: TranscribePayload): Promise<string> {
     const form = new FormData();
     const blob = new Blob([audio], { type: payload.mimeType || "audio/webm" });
     form.append("file", blob, "audio.webm");
-    form.append("model", "whisper-large-v3-turbo");
+    form.append("model", GROQ_TRANSCRIPTION_MODEL);
     if (payload.language) form.append("language", payload.language);
 
     const response = await fetch(
@@ -404,12 +465,73 @@ async function transcribeAudio(payload: TranscribePayload): Promise<string> {
     }
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("Tempo esgotado ao transcrever audio");
+      throw new Error("Transcription timed out");
     }
     throw error;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function cleanTranscript(payload: CleanTranscriptPayload): Promise<string> {
+  const apiKey = readApiKey();
+  if (!apiKey) throw new Error("Missing API key");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: GROQ_CLEANUP_MODEL,
+        temperature: 0.1,
+        max_tokens: 1200,
+        messages: [
+          {
+            role: "system",
+            content:
+              "Clean a speech-to-text transcript for paste. Return only the cleaned text. " +
+              "Keep the original language, meaning, numbers, code, names, and technical terms. " +
+              "Remove filler words, duplicated phrases, and false starts. Do not summarize.",
+          },
+          {
+            role: "user",
+            content: buildCleanupPrompt(payload),
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    const body = await response.text();
+    if (!response.ok) throw new Error(`Groq ${response.status}: ${body}`);
+
+    const data = JSON.parse(body) as {
+      choices?: Array<{ message?: { content?: unknown } }>;
+    };
+    const cleaned = String(data.choices?.[0]?.message?.content ?? "").trim();
+    return cleaned || payload.text;
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("Cleanup timed out");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function buildCleanupPrompt(payload: CleanTranscriptPayload): string {
+  const glossary = payload.glossary.length
+    ? payload.glossary.map((entry) => `- ${entry.from} => ${entry.to}`).join("\n")
+    : "- none";
+
+  return `Glossary replacements:\n${glossary}\n\nTranscript:\n${payload.text}`;
 }
 
 function validatePastePayload(payload: unknown): {
@@ -418,12 +540,12 @@ function validatePastePayload(payload: unknown): {
   delayMs: number;
 } {
   if (!payload || typeof payload !== "object") {
-    throw new Error("Payload invalido");
+    throw new Error("Invalid payload");
   }
 
   const obj = payload as Record<string, unknown>;
   const text = String(obj.text ?? "");
-  if (text.length > 20000) throw new Error("Texto muito longo");
+  if (text.length > 20000) throw new Error("Text is too long");
 
   return {
     text,
@@ -481,7 +603,7 @@ if (squirrelStartup) {
 
     app.whenReady().then(() => {
       if (process.platform === "win32") {
-        app.setAppUserModelId("com.groqvoice.desktop");
+        app.setAppUserModelId("com.voxtidy.desktop");
       }
       createWindow();
       createTray();

@@ -1,12 +1,17 @@
+import type { CleanupMode, GlossaryEntry } from "../../shared/textCleanup";
+
 export type Settings = {
   language: string | null;
   autoPaste: boolean;
   autoPasteDelayMs: number;
   autoPunctuation: boolean;
+  cleanupMode: CleanupMode;
+  glossary: GlossaryEntry[];
   hotkey: string;
 };
 
-const KEY = "GV_SETTINGS_V1";
+const KEY = "VT_SETTINGS_V1";
+const LEGACY_SETTINGS_KEY = "GV_SETTINGS_V1";
 const LEGACY_API_KEY = "GROQ_API_KEY";
 
 const DEFAULTS: Settings = {
@@ -14,6 +19,8 @@ const DEFAULTS: Settings = {
   autoPaste: true,
   autoPasteDelayMs: 180,
   autoPunctuation: true,
+  cleanupMode: "light",
+  glossary: [],
   hotkey: "Control+Space",
 };
 
@@ -23,7 +30,7 @@ const listeners = new Set<(s: Settings) => void>();
 export function loadSettings(): Settings {
   if (cache) return cache;
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEY) || localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (!raw) {
       cache = { ...DEFAULTS };
       return cache;
@@ -61,12 +68,13 @@ export function consumeLegacyApiKey(): string {
   let settingsKey = "";
 
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEY) || localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Settings> & { apiKey?: unknown };
       settingsKey = String(parsed.apiKey ?? "");
       delete parsed.apiKey;
       localStorage.setItem(KEY, JSON.stringify(sanitizeSettings(parsed)));
+      localStorage.removeItem(LEGACY_SETTINGS_KEY);
       cache = null;
     }
   } catch {
@@ -88,6 +96,8 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
       500
     ),
     autoPunctuation: value.autoPunctuation ?? DEFAULTS.autoPunctuation,
+    cleanupMode: sanitizeCleanupMode(value.cleanupMode),
+    glossary: sanitizeGlossary(value.glossary),
     hotkey: String(value.hotkey || DEFAULTS.hotkey).trim() || DEFAULTS.hotkey,
   };
 }
@@ -100,4 +110,28 @@ function sanitizeLanguage(value: unknown): string | null {
 function clampNumber(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.min(max, value));
+}
+
+function sanitizeCleanupMode(value: unknown): CleanupMode {
+  return value === "off" || value === "smart" ? value : DEFAULTS.cleanupMode;
+}
+
+function sanitizeGlossary(value: unknown): GlossaryEntry[] {
+  if (!Array.isArray(value)) return [];
+
+  const entries: GlossaryEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Partial<GlossaryEntry>;
+    const from = String(entry.from ?? "").replace(/\s+/g, " ").trim();
+    const to = String(entry.to ?? "").replace(/\s+/g, " ").trim();
+    const key = from.toLocaleLowerCase();
+    if (!from || !to || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({ from, to });
+  }
+
+  return entries.slice(0, 100);
 }

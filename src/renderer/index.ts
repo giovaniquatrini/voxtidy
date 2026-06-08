@@ -1,6 +1,6 @@
 import "./ui/styles.css";
 import { audioManager } from "./audio/audioManager";
-import { postProcess } from "./text/textManager";
+import { cleanupTranscript } from "./text/textManager";
 import { createOverlay } from "./ui/overlay";
 import { loadSettings } from "./settings/store";
 import { mountSettings } from "./view";
@@ -17,6 +17,10 @@ declare global {
         audio: ArrayBuffer;
         mimeType: string;
         language: string | null;
+      }) => Promise<({ ok: true; text: string } | { ok: false; error: string })>;
+      cleanTranscript: (p: {
+        text: string;
+        glossary: Array<{ from: string; to: string }>;
       }) => Promise<({ ok: true; text: string } | { ok: false; error: string })>;
       pasteText: (p: {
         text: string;
@@ -55,8 +59,8 @@ function scheduleAutoHide(delayMs = 5000) {
 void mountSettings({
   closeSettings: () => ui.closeSettings(),
   onSaved: () => {
-    ui.setState("idle", "Configuracoes salvas");
-    ui.setToast("Configuracoes salvas");
+    ui.setState("idle", "Settings saved");
+    ui.setToast("Settings saved");
     scheduleAutoHide();
   },
 });
@@ -89,14 +93,14 @@ function stopTimer() {
 
 async function startRecording() {
   clearAutoHide();
-  ui.setState("recording", "Falando...");
+  ui.setState("recording", "Listening...");
   await audioManager.start();
   startTimer();
 }
 
 async function stopRecordingAndSend() {
   try {
-    ui.setState("sending", "Transcrevendo...");
+    ui.setState("sending", "Transcribing...");
     stopTimer();
     const blob = await audioManager.stop();
     const cfg = loadSettings();
@@ -108,10 +112,30 @@ async function stopRecordingAndSend() {
     });
     if ("error" in transcription) throw new Error(transcription.error);
 
-    const text = postProcess(transcription.text, {
+    let text = cleanupTranscript(transcription.text, {
       autoPunctuation: cfg.autoPunctuation,
+      mode: cfg.cleanupMode,
+      glossary: cfg.glossary,
     });
 
+    if (cfg.cleanupMode === "smart") {
+      ui.setState("cleaning", "Cleaning transcript...");
+      const smartCleanup = await window.groqvoice.cleanTranscript({
+        text,
+        glossary: cfg.glossary,
+      });
+      if (smartCleanup.ok) {
+        text = cleanupTranscript(smartCleanup.text, {
+          autoPunctuation: cfg.autoPunctuation,
+          mode: "off",
+          glossary: cfg.glossary,
+        });
+      } else {
+        ui.setToast("Smart cleanup failed; pasted local cleanup");
+      }
+    }
+
+    ui.setState("pasting", cfg.autoPaste ? "Pasting..." : "Copying...");
     const pasteResult = await window.groqvoice.pasteText({
       text,
       paste: cfg.autoPaste,
@@ -120,7 +144,7 @@ async function stopRecordingAndSend() {
 
     ui.setState(
       pasteResult.ok ? "done" : "error",
-      "error" in pasteResult ? pasteResult.error : "Concluido"
+      "error" in pasteResult ? pasteResult.error : "Done"
     );
 
     if (!("error" in pasteResult)) setTimeout(() => window.system.hideWindow(), 150);
@@ -168,7 +192,7 @@ window.addEventListener("keydown", (event) => {
     if (audioManager.recording) {
       stopTimer();
       await audioManager.stop();
-      ui.setState("idle", "Cancelado");
+      ui.setState("idle", "Canceled");
     }
     await window.system.hideWindow();
   })();
