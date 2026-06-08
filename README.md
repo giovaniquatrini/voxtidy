@@ -1,40 +1,80 @@
-# GroqVoice Desktop
+# VoxTidy
 
-Aplicativo Electron para gravar audio, transcrever pela API da Groq e copiar ou colar o texto no Windows.
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Built with Electron](https://img.shields.io/badge/built%20with-Electron-47848f.svg)](https://www.electronjs.org/)
+[![Speech engine: Groq](https://img.shields.io/badge/speech-Groq%20Whisper-orange.svg)](https://groq.com/)
 
-## Requisitos
+Windows voice typing that cleans messy speech before paste.
 
-- Node.js 20 ou superior
-- Windows para colagem automatica
-- API key da Groq
+VoxTidy is a tiny tray app for people who want to speak anywhere on Windows and paste a cleaner transcript into the active app. It records from the microphone, transcribes with Groq Whisper, removes common speech clutter, applies your personal glossary, then copies or pastes the final text.
 
-## Comandos
+## Why VoxTidy
+
+- Global hotkey for fast dictation.
+- Groq `whisper-large-v3-turbo` transcription by default.
+- Local cleanup for repeated words, filler words, spacing, capitalization, and punctuation.
+- Optional smart cleanup with Groq Chat for heavier rewrite cleanup without changing meaning.
+- Personal glossary for names, products, acronyms, and technical terms.
+- Secure API key storage with Electron `safeStorage`.
+- Windows-first, lightweight, and GPL-3.0.
+
+## Install
+
+1. Download the latest Windows release from GitHub Releases.
+2. Launch VoxTidy.
+3. Add your Groq API key in Settings.
+4. Use the tray app or global hotkey to dictate.
+
+When auto paste is enabled, VoxTidy copies the cleaned transcript to the clipboard and sends `Ctrl+V` to the active Windows app. When disabled, it only copies the cleaned transcript.
+
+## Build From Source
+
+Requirements:
+
+- Node.js 20 or newer
+- Windows for automated paste
+- Groq API key
+
+Commands:
 
 ```bash
 npm install
 npm start
-npm run lint
-npm run typecheck
 npm test
 npm run package
+npm run make
 ```
 
-## Uso
+`npm run make` produces a Windows installer through Electron Forge Squirrel and a Windows ZIP package for portable-style release distribution.
 
-1. Inicie o app com `npm start`.
-2. Abra as configuracoes pela engrenagem.
-3. Informe a API key da Groq e salve.
-4. Use `Control+Space` ou o botao de microfone para iniciar e parar a gravacao.
+## Cleanup Modes
 
-Quando `Colar automatico` estiver ativo, o texto transcrito e colocado na area de transferencia e o app envia `Ctrl+V` para a janela ativa no Windows. Quando estiver desativado, o texto fica apenas copiado.
+- `Off`: normalize text and optional punctuation only.
+- `Light`: local cleanup plus glossary replacements.
+- `Smart`: local cleanup, then Groq Chat cleanup with a short timeout. If the smart cleanup fails, VoxTidy keeps the local cleanup and still copies or pastes.
 
-## Seguranca da API key
+Glossary lines use this format:
 
-A API key e salva pelo processo principal usando `safeStorage` do Electron. Preferencias nao sensiveis continuam no `localStorage` do renderer. Versoes antigas que tenham a chave em `localStorage` sao migradas quando a tela de configuracoes abre.
+```text
+grok => Groq
+open ai => OpenAI
+voxtidy => VoxTidy
+```
 
-## Troubleshooting
+## Privacy
 
-- Se `npm run package` falhar com `EPERM` em `.vite/build/*.js`, feche instancias abertas do GroqVoice Desktop e rode novamente.
-- Se o atalho falhar ao salvar, provavelmente outro aplicativo ja registrou a combinacao.
-- Se o microfone falhar, confira a permissao de microfone do Windows para aplicativos desktop.
-- Se a transcricao demorar demais, o app cancela a chamada depois de 45 segundos.
+Audio is sent to Groq for transcription. Smart cleanup sends the transcript text to Groq Chat. API keys are stored by the Electron main process using `safeStorage`; non-sensitive preferences stay in renderer `localStorage`.
+
+Local transcription is planned, but it is not part of the first public release.
+
+## Roadmap
+
+- Better first-run onboarding and release screenshots.
+- Local transcription provider behind the same engine interface.
+- Import/export glossary.
+- Per-app profiles for different cleanup behavior.
+- Signed Windows builds.
+
+## Contributing
+
+Bug reports, focused feature requests, cleanup examples, and Windows compatibility reports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
