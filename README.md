@@ -34,6 +34,7 @@ When auto paste is enabled, VoxTidy copies the cleaned transcript to the clipboa
 
 - [Latest Windows release](https://github.com/giovaniquatrini/voxtidy/releases/latest)
 - [All releases and release notes](https://github.com/giovaniquatrini/voxtidy/releases)
+- [Full changelog](CHANGELOG.md)
 
 Each release includes a Windows installer (`Setup.exe`) and a ZIP package.
 

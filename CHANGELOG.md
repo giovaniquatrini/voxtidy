@@ -1,10 +1,48 @@
 # Changelog
 
-## 1.0.0
+All notable changes to VoxTidy will be documented in this file.
 
-- Renamed the app to VoxTidy.
-- Added local transcript cleanup modes.
-- Added glossary support for custom term replacement.
-- Added optional smart cleanup through Groq Chat with fallback to local cleanup.
-- Added Windows ZIP output for portable-style release distribution.
-- Reworked README and contribution docs for a public launch.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.1] - 2026-06-09
+
+### Changed
+
+- Made the recording feedback overlay smaller and less intrusive.
+
+### Fixed
+
+- Kept the recording feedback overlay visible during long-running app sessions.
+
+## [1.0.0] - 2026-06-09
+
+### Added
+
+- Added local transcript cleanup for repeated words, filler words, spacing,
+  capitalization, and punctuation.
+- Added a personal glossary for names, products, acronyms, and technical terms.
+- Added optional smart cleanup through Groq Chat with a local-cleanup fallback.
+- Added interface localization with Windows language detection and English,
+  Portuguese, and Spanish overrides.
+- Added an option to launch VoxTidy when signing in to Windows.
+- Added Windows installer and ZIP release packages.
+- Added an automated GitHub Actions release workflow.
+
+### Changed
+
+- Renamed the product from GroqVoice Desktop to VoxTidy.
+- Redesigned the settings window for clearer navigation and configuration.
+- Updated application icons across the tray, settings window, taskbar, and
+  packaged builds.
+
+### Fixed
+
+- Fixed spacing and scrolling in the cleanup settings.
+- Fixed packaged application icon resolution.
+
+[Unreleased]: https://github.com/giovaniquatrini/voxtidy/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/giovaniquatrini/voxtidy/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/giovaniquatrini/voxtidy/releases/tag/v1.0.0

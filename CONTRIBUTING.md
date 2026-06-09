@@ -39,7 +39,23 @@ Cleanup behavior should preserve meaning. Add or update tests in `scripts/run-cl
 - Keep changes focused.
 - Avoid unrelated formatting churn.
 - Include screenshots or a short recording for UI changes.
+- Add user-visible changes to the `[Unreleased]` section of `CHANGELOG.md`.
 - Do not commit API keys, generated release artifacts, or local settings.
+
+## Releases
+
+VoxTidy follows [Semantic Versioning](https://semver.org/). Before creating a
+release:
+
+1. Move relevant entries from `[Unreleased]` into a versioned section.
+2. Add the release date in `YYYY-MM-DD` format.
+3. Update the comparison links at the bottom of `CHANGELOG.md`.
+4. Update the version in `package.json` and `package-lock.json`.
+5. Run `npm test`.
+6. Commit the release preparation before creating the version tag.
+
+Changelog entries should describe user-visible behavior. Do not copy commit
+messages directly into the changelog.
 
 ## License
 
