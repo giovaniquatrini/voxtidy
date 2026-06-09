@@ -181,13 +181,13 @@ button {
   overflow: hidden;
   display: grid;
   place-items: center;
-  color: #07130c;
+  color: var(--fg);
   font-size: 21px;
   font-weight: 800;
-  background: var(--brand);
-  border: 1px solid var(--border);
+  background: transparent;
+  border: 0;
   border-radius: 8px;
-  box-shadow: 0 6px 16px rgba(67, 173, 119, 0.2);
+  box-shadow: none;
 }
 
 .gv-settings-logo img {
@@ -256,13 +256,30 @@ button {
 .gv-settings-content {
   min-height: 0;
   padding: 18px 22px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: #59616b transparent;
+  scrollbar-width: thin;
+}
+
+.gv-settings-content::-webkit-scrollbar {
+  width: 10px;
+}
+
+.gv-settings-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gv-settings-content::-webkit-scrollbar-thumb {
+  background: #59616b;
+  border: 3px solid var(--bg);
+  border-radius: 8px;
 }
 
 .gv-tab-panel {
   display: none;
   width: 100%;
-  height: 100%;
+  min-height: 100%;
 }
 
 .gv-tab-panel.active {
