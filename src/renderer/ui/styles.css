@@ -266,16 +266,9 @@ button {
 }
 
 .gv-tab-panel.active {
-  display: block;
-}
-
-.gv-tab-panel > .gv-field,
-.gv-tab-panel > .gv-switch-field {
-  margin-bottom: 18px;
-}
-
-.gv-tab-panel > :last-child {
-  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
 }
 
 .gv-settings-grid {

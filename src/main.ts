@@ -113,11 +113,14 @@ function createWindow() {
 }
 
 function resolveAsset(...rel: string[]): string {
+  const resourceRelative =
+    rel[0] === "assets" ? rel.slice(1) : rel;
   const candidates = [
     path.join(process.cwd(), ...rel),
     path.join(app.getAppPath(), ...rel),
     path.join(__dirname, ...rel),
     path.join(process.resourcesPath, ...rel),
+    path.join(process.resourcesPath, ...resourceRelative),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
