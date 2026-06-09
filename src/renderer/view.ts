@@ -1,81 +1,202 @@
+import type { UiLanguage } from "../shared/i18n";
 import {
   consumeLegacyApiKey,
   loadSettings,
   updateSettings,
+  type Settings,
 } from "./settings/store";
 import type { CleanupMode, GlossaryEntry } from "./text/textManager";
+import { getSystemLocale, t } from "./i18n";
 
 type SettingsHandlers = {
   closeSettings: () => void;
-  onSaved: () => void;
+  onSaved: (settings: Settings) => void | Promise<void>;
 };
 
-export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers) {
+export async function mountSettings({
+  closeSettings,
+  onSaved,
+}: SettingsHandlers): Promise<void> {
   const modal = document.getElementById("gv-settings-modal");
   if (!modal) {
     console.error("Settings modal not found");
     return;
   }
-  modal.innerHTML = "";
 
   const cfg = loadSettings();
-  const savedApiKey = await loadApiKey();
-  const startAtLoginState = await window.system.getStartAtLogin();
-
-  const title = document.createElement("div");
-  title.className = "gv-modal-title";
-  title.textContent = "VoxTidy Settings";
-
-  const apiKey = elInput("password", savedApiKey);
-  apiKey.placeholder = "Groq API key";
-
-  const hotkey = elInput("text", cfg.hotkey);
-  const language = elInput("text", cfg.language ?? "");
-  language.placeholder = "pt / en / empty";
-
-  const cleanupMode = elSelect<CleanupMode>([
-    ["light", "Light"],
-    ["smart", "Smart"],
-    ["off", "Off"],
+  const [savedApiKey, startAtLoginState] = await Promise.all([
+    loadApiKey(),
+    window.system.getStartAtLogin(),
   ]);
-  cleanupMode.value = cfg.cleanupMode;
 
-  const autoPaste = elCheckbox(cfg.autoPaste);
-  const startAtLogin = elCheckbox(
+  modal.replaceChildren();
+
+  const apiKey = input("password", savedApiKey);
+  apiKey.autocomplete = "off";
+  const hotkey = input("text", cfg.hotkey);
+  const pasteDelay = input("number", String(cfg.autoPasteDelayMs));
+  pasteDelay.min = "50";
+  pasteDelay.max = "500";
+  pasteDelay.step = "10";
+
+  const interfaceLanguage = select([
+    [
+      "system",
+      `${t("languageSystem")} (${localeName(getSystemLocale())})`,
+    ],
+    ["pt-BR", t("languagePortuguese")],
+    ["en", t("languageEnglish")],
+    ["es", t("languageSpanish")],
+  ]);
+  interfaceLanguage.value = cfg.uiLanguage;
+
+  const transcriptionLanguage = select([
+    ["", t("automatic")],
+    ["pt", t("languagePortuguese")],
+    ["en", t("languageEnglish")],
+    ["es", t("languageSpanish")],
+  ]);
+  transcriptionLanguage.value = cfg.language ?? "";
+
+  const autoPaste = checkbox(cfg.autoPaste);
+  const startAtLogin = checkbox(
     startAtLoginState.ok && startAtLoginState.enabled
   );
   startAtLogin.disabled =
     !startAtLoginState.ok || !startAtLoginState.available;
-  if (startAtLogin.disabled) {
-    startAtLogin.title = "Available in the packaged Windows app";
-  }
-  const delay = elNumber(cfg.autoPasteDelayMs, 50, 500, 10);
-  const autoPunct = elCheckbox(cfg.autoPunctuation);
-  const glossary = elTextarea(formatGlossary(cfg.glossary));
+  const autoPunctuation = checkbox(cfg.autoPunctuation);
+  const glossary = textarea(formatGlossary(cfg.glossary));
+  glossary.placeholder = t("glossaryPlaceholder");
 
-  const actions = document.createElement("div");
-  actions.className = "gv-actions";
-  const save = button("Save", "primary");
-  const close = button("Close", "secondary");
-  actions.append(save, close);
+  const header = document.createElement("header");
+  header.className = "gv-settings-header";
 
-  modal.append(
-    title,
-    section("Core", [
-      row("API key", apiKey),
-      row("Hotkey", hotkey),
-      row("Language", language),
-      row("Auto paste", wrap(autoPaste)),
-      row("Start with Windows", wrap(startAtLogin)),
-      row("Paste delay", delay),
-    ]),
-    section("Cleanup", [
-      row("Mode", cleanupMode),
-      row("Punctuation", wrap(autoPunct)),
-      row("Glossary", glossary),
-    ]),
-    actions
+  const identity = document.createElement("div");
+  identity.className = "gv-settings-identity";
+  const logo = document.createElement("div");
+  logo.className = "gv-settings-logo";
+  logo.textContent = "V";
+  const heading = document.createElement("div");
+  const title = document.createElement("h1");
+  title.textContent = `${t("appName")} ${t("settingsTitle")}`;
+  const subtitle = document.createElement("p");
+  subtitle.textContent = t("settingsSubtitle");
+  heading.append(title, subtitle);
+  identity.append(logo, heading);
+
+  const closeIcon = document.createElement("button");
+  closeIcon.className = "gv-icon-button";
+  closeIcon.type = "button";
+  closeIcon.title = t("cancel");
+  closeIcon.setAttribute("aria-label", t("cancel"));
+  closeIcon.textContent = "×";
+  closeIcon.onclick = closeSettings;
+  header.append(identity, closeIcon);
+
+  const tabList = document.createElement("div");
+  tabList.className = "gv-tabs";
+  tabList.setAttribute("role", "tablist");
+  const generalTab = tabButton(t("generalTab"), true);
+  const cleanupTab = tabButton(t("cleanupTab"), false);
+  tabList.append(generalTab, cleanupTab);
+
+  const content = document.createElement("div");
+  content.className = "gv-settings-content";
+
+  const generalPanel = document.createElement("section");
+  generalPanel.className = "gv-tab-panel active";
+  generalPanel.setAttribute("role", "tabpanel");
+
+  const apiControl = document.createElement("div");
+  apiControl.className = "gv-input-action";
+  const revealKey = document.createElement("button");
+  revealKey.type = "button";
+  revealKey.className = "gv-field-action";
+  revealKey.textContent = t("show");
+  revealKey.onclick = () => {
+    const visible = apiKey.type === "text";
+    apiKey.type = visible ? "password" : "text";
+    revealKey.textContent = visible ? t("show") : t("hide");
+  };
+  apiControl.append(apiKey, revealKey);
+
+  const delayControl = document.createElement("div");
+  delayControl.className = "gv-input-suffix";
+  const delaySuffix = document.createElement("span");
+  delaySuffix.textContent = t("milliseconds");
+  delayControl.append(pasteDelay, delaySuffix);
+
+  const generalGrid = document.createElement("div");
+  generalGrid.className = "gv-settings-grid";
+  generalGrid.append(
+    field(t("apiKey"), t("apiKeyHelp"), apiControl, true),
+    field(
+      t("interfaceLanguage"),
+      t("interfaceLanguageHelp"),
+      interfaceLanguage
+    ),
+    field(
+      t("transcriptionLanguage"),
+      t("transcriptionLanguageHelp"),
+      transcriptionLanguage
+    ),
+    field(t("hotkey"), t("hotkeyHelp"), hotkey),
+    field(t("pasteDelay"), t("pasteDelayHelp"), delayControl),
+    switchField(t("autoPaste"), t("autoPasteHelp"), autoPaste),
+    switchField(
+      t("startWithWindows"),
+      startAtLogin.disabled ? t("packagedOnly") : t("startWithWindowsHelp"),
+      startAtLogin
+    )
   );
+  generalPanel.appendChild(generalGrid);
+
+  const cleanupPanel = document.createElement("section");
+  cleanupPanel.className = "gv-tab-panel";
+  cleanupPanel.setAttribute("role", "tabpanel");
+
+  const modeControl = document.createElement("div");
+  modeControl.className = "gv-mode-control";
+  const modeInputs = [
+    modeOption("off", t("cleanupOff"), t("cleanupOffHelp"), cfg.cleanupMode),
+    modeOption(
+      "light",
+      t("cleanupLight"),
+      t("cleanupLightHelp"),
+      cfg.cleanupMode
+    ),
+    modeOption(
+      "smart",
+      t("cleanupSmart"),
+      t("cleanupSmartHelp"),
+      cfg.cleanupMode
+    ),
+  ];
+  modeControl.append(...modeInputs.map((item) => item.label));
+
+  cleanupPanel.append(
+    field(t("cleanupMode"), t("cleanupModeHelp"), modeControl, true),
+    switchField(
+      t("punctuation"),
+      t("punctuationHelp"),
+      autoPunctuation
+    ),
+    field(t("glossary"), t("glossaryHelp"), glossary, true)
+  );
+
+  content.append(generalPanel, cleanupPanel);
+
+  const footer = document.createElement("footer");
+  footer.className = "gv-settings-footer";
+  const cancel = button(t("cancel"), "secondary");
+  const save = button(t("saveChanges"), "primary");
+  cancel.onclick = closeSettings;
+  footer.append(cancel, save);
+
+  generalTab.onclick = () =>
+    activateTab(generalTab, cleanupTab, generalPanel, cleanupPanel);
+  cleanupTab.onclick = () =>
+    activateTab(cleanupTab, generalTab, cleanupPanel, generalPanel);
 
   save.onclick = async () => {
     setSaving(true);
@@ -87,12 +208,13 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
       }
 
       const next = updateSettings({
+        uiLanguage: interfaceLanguage.value as UiLanguage,
         hotkey: hotkey.value.trim() || "Control+Space",
-        language: language.value.trim() ? language.value.trim() : null,
+        language: transcriptionLanguage.value || null,
         autoPaste: autoPaste.checked,
-        autoPasteDelayMs: clamp(Number(delay.value), 50, 500),
-        autoPunctuation: autoPunct.checked,
-        cleanupMode: cleanupMode.value as CleanupMode,
+        autoPasteDelayMs: clamp(Number(pasteDelay.value), 50, 500),
+        autoPunctuation: autoPunctuation.checked,
+        cleanupMode: selectedMode(modeInputs),
         glossary: parseGlossary(glossary.value),
       });
 
@@ -113,112 +235,164 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
       }
 
       closeSettings();
-      onSaved();
+      await onSaved(next);
     } finally {
       setSaving(false);
     }
   };
 
-  close.onclick = closeSettings;
-
-  function section(label: string, rows: HTMLElement[]) {
-    const fieldset = document.createElement("section");
-    fieldset.className = "gv-section";
-    const heading = document.createElement("div");
-    heading.className = "gv-section-title";
-    heading.textContent = label;
-    fieldset.append(heading, ...rows);
-    return fieldset;
-  }
-
-  function row(label: string, input: HTMLElement) {
-    const r = document.createElement("label");
-    r.className = "gv-row";
-    const l = document.createElement("span");
-    l.textContent = label;
-    r.append(l, input);
-    return r;
-  }
-
-  function elInput(type: string, value = "") {
-    const input = document.createElement("input");
-    input.className = "gv-input";
-    input.type = type;
-    input.value = value;
-    return input;
-  }
-
-  function elCheckbox(checked = false) {
-    const input = document.createElement("input");
-    input.className = "gv-checkbox";
-    input.type = "checkbox";
-    input.checked = checked;
-    return input;
-  }
-
-  function elNumber(value: number, min: number, max: number, step: number) {
-    const input = document.createElement("input");
-    input.className = "gv-number";
-    input.type = "number";
-    input.value = String(value);
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
-    return input;
-  }
-
-  function elSelect<T extends string>(items: Array<[T, string]>) {
-    const select = document.createElement("select");
-    select.className = "gv-select";
-    for (const [value, label] of items) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      select.appendChild(option);
-    }
-    return select;
-  }
-
-  function elTextarea(value: string) {
-    const textarea = document.createElement("textarea");
-    textarea.className = "gv-textarea";
-    textarea.value = value;
-    textarea.placeholder = "wrong term => correct term";
-    textarea.spellcheck = false;
-    return textarea;
-  }
-
-  function button(text: string, type: "primary" | "secondary" = "primary") {
-    const btn = document.createElement("button");
-    btn.className = type === "primary" ? "gv-btn-primary" : "gv-btn-secondary";
-    btn.textContent = text;
-    return btn;
-  }
-
-  function wrap(el: HTMLElement) {
-    const div = document.createElement("div");
-    div.className = "gv-control-wrap";
-    div.append(el);
-    return div;
-  }
-
-  function clamp(value: number, min: number, max: number) {
-    return Math.max(min, Math.min(max, value));
-  }
-
-  function toast(msg: string) {
-    const el = document.querySelector(".gv-toast") as HTMLElement | null;
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.add("show");
-    setTimeout(() => el.classList.remove("show"), 1800);
-  }
+  modal.append(header, tabList, content, footer);
 
   function setSaving(saving: boolean) {
     save.disabled = saving;
-    close.disabled = saving;
-    save.textContent = saving ? "Saving..." : "Save";
+    cancel.disabled = saving;
+    save.textContent = saving ? t("saving") : t("saveChanges");
   }
+}
+
+function field(
+  label: string,
+  help: string,
+  control: HTMLElement,
+  wide = false
+): HTMLElement {
+  const wrapper = document.createElement("label");
+  wrapper.className = wide ? "gv-field gv-field-wide" : "gv-field";
+  const copy = document.createElement("span");
+  copy.className = "gv-field-copy";
+  const title = document.createElement("strong");
+  title.textContent = label;
+  const description = document.createElement("small");
+  description.textContent = help;
+  copy.append(title, description);
+  wrapper.append(copy, control);
+  return wrapper;
+}
+
+function switchField(
+  label: string,
+  help: string,
+  input: HTMLInputElement
+): HTMLElement {
+  const wrapper = document.createElement("label");
+  wrapper.className = "gv-switch-field";
+  const copy = document.createElement("span");
+  copy.className = "gv-field-copy";
+  const title = document.createElement("strong");
+  title.textContent = label;
+  const description = document.createElement("small");
+  description.textContent = help;
+  copy.append(title, description);
+
+  const toggle = document.createElement("span");
+  toggle.className = "gv-switch";
+  const track = document.createElement("span");
+  track.className = "gv-switch-track";
+  toggle.append(input, track);
+  wrapper.append(copy, toggle);
+  return wrapper;
+}
+
+function modeOption(
+  value: CleanupMode,
+  labelText: string,
+  help: string,
+  selected: CleanupMode
+): { label: HTMLLabelElement; input: HTMLInputElement } {
+  const label = document.createElement("label");
+  label.className = "gv-mode-option";
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "cleanup-mode";
+  input.value = value;
+  input.checked = value === selected;
+  const copy = document.createElement("span");
+  const title = document.createElement("strong");
+  title.textContent = labelText;
+  const description = document.createElement("small");
+  description.textContent = help;
+  copy.append(title, description);
+  label.append(input, copy);
+  return { label, input };
+}
+
+function selectedMode(
+  options: Array<{ input: HTMLInputElement }>
+): CleanupMode {
+  return (
+    options.find((option) => option.input.checked)?.input.value ?? "light"
+  ) as CleanupMode;
+}
+
+function activateTab(
+  activeTab: HTMLButtonElement,
+  inactiveTab: HTMLButtonElement,
+  activePanel: HTMLElement,
+  inactivePanel: HTMLElement
+): void {
+  activeTab.classList.add("active");
+  activeTab.setAttribute("aria-selected", "true");
+  inactiveTab.classList.remove("active");
+  inactiveTab.setAttribute("aria-selected", "false");
+  activePanel.classList.add("active");
+  inactivePanel.classList.remove("active");
+}
+
+function tabButton(label: string, active: boolean): HTMLButtonElement {
+  const tab = document.createElement("button");
+  tab.type = "button";
+  tab.className = active ? "gv-tab active" : "gv-tab";
+  tab.textContent = label;
+  tab.setAttribute("role", "tab");
+  tab.setAttribute("aria-selected", String(active));
+  return tab;
+}
+
+function input(type: string, value: string): HTMLInputElement {
+  const element = document.createElement("input");
+  element.className = "gv-input";
+  element.type = type;
+  element.value = value;
+  return element;
+}
+
+function checkbox(checked: boolean): HTMLInputElement {
+  const element = document.createElement("input");
+  element.type = "checkbox";
+  element.checked = checked;
+  return element;
+}
+
+function select(items: Array<[string, string]>): HTMLSelectElement {
+  const element = document.createElement("select");
+  element.className = "gv-select";
+  for (const [value, label] of items) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    element.appendChild(option);
+  }
+  return element;
+}
+
+function textarea(value: string): HTMLTextAreaElement {
+  const element = document.createElement("textarea");
+  element.className = "gv-textarea";
+  element.value = value;
+  element.spellcheck = false;
+  return element;
+}
+
+function button(
+  label: string,
+  type: "primary" | "secondary"
+): HTMLButtonElement {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.className =
+    type === "primary" ? "gv-btn-primary" : "gv-btn-secondary";
+  element.textContent = label;
+  return element;
 }
 
 function parseGlossary(value: string): GlossaryEntry[] {
@@ -229,10 +403,7 @@ function parseGlossary(value: string): GlossaryEntry[] {
     .map((line) => {
       const separator = line.includes("=>") ? "=>" : ",";
       const [from = "", to = ""] = line.split(separator);
-      return {
-        from: from.trim(),
-        to: to.trim(),
-      };
+      return { from: from.trim(), to: to.trim() };
     })
     .filter((entry) => entry.from && entry.to)
     .slice(0, 100);
@@ -240,6 +411,24 @@ function parseGlossary(value: string): GlossaryEntry[] {
 
 function formatGlossary(glossary: GlossaryEntry[]): string {
   return glossary.map((entry) => `${entry.from} => ${entry.to}`).join("\n");
+}
+
+function localeName(locale: string): string {
+  if (locale === "pt-BR") return t("languagePortuguese");
+  if (locale === "es") return t("languageSpanish");
+  return t("languageEnglish");
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function toast(message: string): void {
+  const element = document.querySelector(".gv-toast") as HTMLElement | null;
+  if (!element) return;
+  element.textContent = message;
+  element.classList.add("show");
+  setTimeout(() => element.classList.remove("show"), 2200);
 }
 
 async function loadApiKey(): Promise<string> {

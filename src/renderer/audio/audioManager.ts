@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 type StartOpts = {
   mimeType?: string;
 };
@@ -49,13 +51,13 @@ export class AudioManager {
   }
 
   async stop(): Promise<Blob> {
-    if (!this._recording || !this.rec) throw new Error("not recording");
+    if (!this._recording || !this.rec) throw new Error(t("notRecording"));
 
     const rec = this.rec;
     this._recording = false;
 
     const done = new Promise<Blob>((resolve, reject) => {
-      rec.onerror = () => reject(new Error("Failed to record audio"));
+      rec.onerror = () => reject(new Error(t("failedRecord")));
       rec.onstop = () => {
         const blob = new Blob(this.chunks, { type: rec.mimeType });
         this.cleanup();
@@ -87,7 +89,7 @@ function selectMimeType(preferred?: string): string {
   const supported = candidates.find((mimeType) =>
     MediaRecorder.isTypeSupported(mimeType)
   );
-  if (!supported) throw new Error("Unsupported audio format");
+  if (!supported) throw new Error(t("unsupportedAudio"));
   return supported;
 }
 

@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export type OverlayState =
   | "idle"
   | "recording"
@@ -17,6 +19,7 @@ export type OverlayUI = {
   openSettings: () => void;
   closeSettings: () => void;
   isSettingsOpen: () => boolean;
+  refreshLanguage: () => void;
 };
 
 export function createOverlay(): OverlayUI {
@@ -25,18 +28,18 @@ export function createOverlay(): OverlayUI {
 
   const mic = document.createElement("button");
   mic.className = "gv-btn gv-mic";
-  mic.title = "Start/Stop (Ctrl+Space)";
+  mic.title = t("startStop");
   mic.appendChild(svgIcon("mic"));
-  mic.setAttribute("aria-label", "Start or stop recording");
+  mic.setAttribute("aria-label", t("startStop"));
 
   const status = document.createElement("div");
   status.className = "gv-status";
   const title = document.createElement("div");
   title.className = "gv-title";
-  title.textContent = "VoxTidy";
+  title.textContent = t("appName");
   const sub = document.createElement("div");
   sub.className = "gv-sub";
-  sub.textContent = "Ready to dictate";
+  sub.textContent = t("ready");
   const timer = document.createElement("div");
   timer.className = "gv-chip";
   timer.textContent = "00:00";
@@ -44,9 +47,9 @@ export function createOverlay(): OverlayUI {
 
   const gear = document.createElement("button");
   gear.className = "gv-gear";
-  gear.title = "Settings";
+  gear.title = t("settings");
   gear.appendChild(svgIcon("settings"));
-  gear.setAttribute("aria-label", "Open settings");
+  gear.setAttribute("aria-label", t("settings"));
 
   root.append(mic, status, gear);
 
@@ -61,19 +64,22 @@ export function createOverlay(): OverlayUI {
 
   document.body.replaceChildren(root);
 
+  let currentState: OverlayState = "idle";
+
   function setState(next: OverlayState, subtitle?: string) {
-    const map: Record<OverlayState, string> = {
-      idle: "VoxTidy",
-      recording: "Recording",
-      sending: "Transcribing",
-      cleaning: "Cleaning",
-      pasting: "Pasting",
-      done: "Done",
-      error: "Error",
-    };
-    title.textContent = map[next];
+    currentState = next;
+    title.textContent = stateTitle(next);
     if (subtitle) sub.textContent = subtitle;
     mic.classList.toggle("recording", next === "recording");
+  }
+
+  function refreshLanguage() {
+    mic.title = t("startStop");
+    mic.setAttribute("aria-label", t("startStop"));
+    gear.title = t("settings");
+    gear.setAttribute("aria-label", t("settings"));
+    title.textContent = stateTitle(currentState);
+    if (currentState === "idle") sub.textContent = t("ready");
   }
 
   function updateTimer(ms: number) {
@@ -124,7 +130,21 @@ export function createOverlay(): OverlayUI {
     openSettings,
     closeSettings,
     isSettingsOpen,
+    refreshLanguage,
   };
+}
+
+function stateTitle(state: OverlayState): string {
+  const keys: Record<OverlayState, Parameters<typeof t>[0]> = {
+    idle: "appName",
+    recording: "recording",
+    sending: "transcribing",
+    cleaning: "cleaning",
+    pasting: "pasting",
+    done: "done",
+    error: "error",
+  };
+  return t(keys[state]);
 }
 
 function svgIcon(name: "mic" | "settings"): SVGSVGElement {

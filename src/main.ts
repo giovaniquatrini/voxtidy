@@ -13,6 +13,11 @@ import squirrelStartup from "electron-squirrel-startup";
 import { spawn } from "child_process";
 import fs from "fs";
 import path from "path";
+import {
+  detectSupportedLocale,
+  translate,
+  type SupportedLocale,
+} from "./shared/i18n";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -40,11 +45,13 @@ type CleanTranscriptPayload = {
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let currentHotkey = "Control+Space";
+let currentUiLocale: SupportedLocale = "en";
 let settingsVisible = false;
 let compactAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 let ignoreSettingsBlurUntil = 0;
+const OPEN_SETTINGS_ARG = "--settings";
 const COMPACT_SIZE = { width: 320, height: 104 };
-const SETTINGS_SIZE = { width: 540, height: 640 };
+const SETTINGS_SIZE = { width: 700, height: 620 };
 const WINDOW_MARGIN = 16;
 const COMPACT_AUTO_HIDE_MS = 5000;
 const TRAY_SETTINGS_DELAY_MS = 250;
@@ -54,6 +61,7 @@ const GROQ_TRANSCRIPTION_MODEL = "whisper-large-v3-turbo";
 const GROQ_CLEANUP_MODEL = "llama-3.3-70b-versatile";
 
 function createWindow() {
+  const iconPath = resolveAsset("assets", "icon.ico");
   win = new BrowserWindow({
     width: COMPACT_SIZE.width,
     height: COMPACT_SIZE.height,
@@ -65,6 +73,7 @@ function createWindow() {
     focusable: false,
     transparent: true,
     backgroundColor: "#00000000",
+    icon: iconPath,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -79,6 +88,10 @@ function createWindow() {
     win.loadFile(
       path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)
     );
+  }
+
+  if (process.argv.includes(OPEN_SETTINGS_ARG)) {
+    win.webContents.once("did-finish-load", openSettingsWindow);
   }
 
   placeWindowAtBottomRight(COMPACT_SIZE);
@@ -117,21 +130,32 @@ function createTray() {
     const iconPath = resolveAsset("assets", "icon.ico");
     tray = new Tray(iconPath);
     tray.setToolTip("VoxTidy");
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: "Open", click: () => showCompactWindow({ autoHide: true }) },
-        {
-          label: "Settings",
-          click: () => setTimeout(openSettingsWindow, TRAY_SETTINGS_DELAY_MS),
-        },
-        { type: "separator" },
-        { label: "Quit", click: () => app.quit() },
-      ])
-    );
+    updateTrayMenu();
   } catch (error) {
     console.error("[Tray] error:", error);
     win?.show();
   }
+}
+
+function updateTrayMenu(): void {
+  if (!tray) return;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: translate(currentUiLocale, "open"),
+        click: () => showCompactWindow({ autoHide: true }),
+      },
+      {
+        label: translate(currentUiLocale, "settings"),
+        click: () => setTimeout(openSettingsWindow, TRAY_SETTINGS_DELAY_MS),
+      },
+      { type: "separator" },
+      {
+        label: translate(currentUiLocale, "quit"),
+        click: () => app.quit(),
+      },
+    ])
+  );
 }
 
 function onHotkey() {
@@ -145,17 +169,43 @@ function onHotkey() {
 
 function registerHotkey(accelerator: string): IpcResult {
   const acc = normalizeHotkey(accelerator);
-  if (!acc) return { ok: false, error: "Invalid shortcut" };
+  if (!acc) {
+    return {
+      ok: false,
+      error: translate(currentUiLocale, "invalidShortcut"),
+    };
+  }
 
   globalShortcut.unregisterAll();
   const ok = globalShortcut.register(acc, onHotkey);
-  if (!ok) return { ok: false, error: `Failed to register "${acc}"` };
+  if (!ok) {
+    return {
+      ok: false,
+      error: translate(currentUiLocale, "shortcutRegistrationFailed", {
+        shortcut: acc,
+      }),
+    };
+  }
 
   currentHotkey = acc;
   return { ok: true };
 }
 
 function setupIpc() {
+  ipcMain.handle(
+    "get-system-locale",
+    (): IpcResult<{ locale: SupportedLocale }> => ({
+      ok: true,
+      locale: detectSupportedLocale(app.getLocale()),
+    })
+  );
+
+  ipcMain.handle("set-ui-locale", (_event, locale: unknown): IpcResult => {
+    currentUiLocale = detectSupportedLocale(String(locale ?? ""));
+    updateTrayMenu();
+    return { ok: true };
+  });
+
   ipcMain.handle("get-api-key", (): IpcResult<{ apiKey: string }> => {
     try {
       return { ok: true, apiKey: readApiKey() };
@@ -254,7 +304,7 @@ function setupIpc() {
     if (process.platform !== "win32" || !app.isPackaged) {
       return {
         ok: false,
-        error: "Start with Windows is available in the packaged app",
+        error: translate(currentUiLocale, "startupUnavailable"),
       };
     }
 
@@ -268,7 +318,7 @@ function setupIpc() {
         path: process.execPath,
       });
       if (settings.openAtLogin !== Boolean(enabled)) {
-        throw new Error("Windows did not apply the startup setting");
+        throw new Error(translate(currentUiLocale, "startupNotApplied"));
       }
 
       return { ok: true };
@@ -278,21 +328,37 @@ function setupIpc() {
   });
 
   ipcMain.handle("focus-window", (): IpcResult => {
-    if (!win) return { ok: false, error: "Window unavailable" };
+    if (!win) {
+      return {
+        ok: false,
+        error: translate(currentUiLocale, "windowUnavailable"),
+      };
+    }
     showCompactWindow({ autoHide: true });
     return { ok: true };
   });
 
   ipcMain.handle("enable-focus", (): IpcResult => {
-    if (!win) return { ok: false, error: "Window unavailable" };
+    if (!win) {
+      return {
+        ok: false,
+        error: translate(currentUiLocale, "windowUnavailable"),
+      };
+    }
     showSettingsWindow();
     return { ok: true };
   });
 
   ipcMain.handle("disable-focus", (): IpcResult => {
-    if (!win) return { ok: false, error: "Window unavailable" };
+    if (!win) {
+      return {
+        ok: false,
+        error: translate(currentUiLocale, "windowUnavailable"),
+      };
+    }
     settingsVisible = false;
     placeWindowAtBottomRight(COMPACT_SIZE);
+    win.setSkipTaskbar(true);
     win.setFocusable(false);
     scheduleCompactAutoHide();
     return { ok: true };
@@ -303,6 +369,7 @@ function showCompactWindow(options: { autoHide?: boolean } = {}): void {
   if (!win) return;
   settingsVisible = false;
   placeWindowAtBottomRight(COMPACT_SIZE);
+  win.setSkipTaskbar(true);
   win.showInactive();
   if (options.autoHide) scheduleCompactAutoHide();
 }
@@ -319,6 +386,7 @@ function showSettingsWindow(): void {
   clearCompactAutoHide();
   settingsVisible = true;
   ignoreSettingsBlurUntil = Date.now() + SETTINGS_BLUR_GRACE_MS;
+  win.setSkipTaskbar(false);
   win.setFocusable(true);
   placeWindowAtCenter(SETTINGS_SIZE);
   win.show();
@@ -334,6 +402,7 @@ function sendOpenSettings(): void {
 function hideWindow(): void {
   clearCompactAutoHide();
   settingsVisible = false;
+  win?.setSkipTaskbar(true);
   win?.hide();
 }
 
@@ -401,7 +470,7 @@ function writeApiKey(apiKey: string): void {
   }
 
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("Secure storage is unavailable on this system");
+    throw new Error(translate(currentUiLocale, "secureStorageUnavailable"));
   }
 
   const encrypted = safeStorage.encryptString(apiKey).toString("base64");
@@ -410,24 +479,26 @@ function writeApiKey(apiKey: string): void {
 
 function validateApiKey(value: unknown): string {
   const apiKey = String(value ?? "").trim();
-  if (apiKey.length > 500) throw new Error("API key is too long");
+  if (apiKey.length > 500) {
+    throw new Error(translate(currentUiLocale, "apiKeyTooLong"));
+  }
   return apiKey;
 }
 
 function validateTranscribePayload(payload: unknown): TranscribePayload {
   if (!payload || typeof payload !== "object") {
-    throw new Error("Invalid audio");
+    throw new Error(translate(currentUiLocale, "invalidAudio"));
   }
 
   const obj = payload as Record<string, unknown>;
   const audio = obj.audio;
   if (!(audio instanceof ArrayBuffer) && !ArrayBuffer.isView(audio)) {
-    throw new Error("Invalid audio");
+    throw new Error(translate(currentUiLocale, "invalidAudio"));
   }
 
   const language = obj.language == null ? null : String(obj.language).trim();
   if (language && !/^[a-z]{2,8}(-[A-Za-z0-9]{2,8})?$/.test(language)) {
-    throw new Error("Invalid language");
+    throw new Error(translate(currentUiLocale, "invalidLanguage"));
   }
 
   return {
@@ -439,13 +510,15 @@ function validateTranscribePayload(payload: unknown): TranscribePayload {
 
 function validateCleanTranscriptPayload(payload: unknown): CleanTranscriptPayload {
   if (!payload || typeof payload !== "object") {
-    throw new Error("Invalid cleanup payload");
+    throw new Error(translate(currentUiLocale, "invalidCleanupPayload"));
   }
 
   const obj = payload as Record<string, unknown>;
   const text = String(obj.text ?? "").trim();
-  if (!text) throw new Error("Text is empty");
-  if (text.length > 20000) throw new Error("Text is too long");
+  if (!text) throw new Error(translate(currentUiLocale, "textEmpty"));
+  if (text.length > 20000) {
+    throw new Error(translate(currentUiLocale, "textTooLong"));
+  }
 
   return {
     text,
@@ -475,12 +548,14 @@ function validateGlossary(value: unknown): GlossaryEntry[] {
 
 async function transcribeAudio(payload: TranscribePayload): Promise<string> {
   const apiKey = readApiKey();
-  if (!apiKey) throw new Error("Missing API key");
+  if (!apiKey) throw new Error(translate(currentUiLocale, "missingApiKey"));
 
   const audio = toUint8Array(payload.audio);
-  if (audio.byteLength === 0) throw new Error("Audio is empty");
+  if (audio.byteLength === 0) {
+    throw new Error(translate(currentUiLocale, "audioEmpty"));
+  }
   if (audio.byteLength > 25 * 1024 * 1024) {
-    throw new Error("Audio exceeds the 25 MB limit");
+    throw new Error(translate(currentUiLocale, "audioTooLarge"));
   }
 
   const controller = new AbortController();
@@ -514,7 +589,7 @@ async function transcribeAudio(payload: TranscribePayload): Promise<string> {
     }
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("Transcription timed out");
+      throw new Error(translate(currentUiLocale, "transcriptionTimeout"));
     }
     throw error;
   } finally {
@@ -524,7 +599,7 @@ async function transcribeAudio(payload: TranscribePayload): Promise<string> {
 
 async function cleanTranscript(payload: CleanTranscriptPayload): Promise<string> {
   const apiKey = readApiKey();
-  if (!apiKey) throw new Error("Missing API key");
+  if (!apiKey) throw new Error(translate(currentUiLocale, "missingApiKey"));
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -567,7 +642,7 @@ async function cleanTranscript(payload: CleanTranscriptPayload): Promise<string>
     return cleaned || payload.text;
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("Cleanup timed out");
+      throw new Error(translate(currentUiLocale, "cleanupTimeout"));
     }
     throw error;
   } finally {
@@ -589,12 +664,14 @@ function validatePastePayload(payload: unknown): {
   delayMs: number;
 } {
   if (!payload || typeof payload !== "object") {
-    throw new Error("Invalid payload");
+    throw new Error(translate(currentUiLocale, "invalidPayload"));
   }
 
   const obj = payload as Record<string, unknown>;
   const text = String(obj.text ?? "");
-  if (text.length > 20000) throw new Error("Text is too long");
+  if (text.length > 20000) {
+    throw new Error(translate(currentUiLocale, "textTooLong"));
+  }
 
   return {
     text,
@@ -646,18 +723,23 @@ if (squirrelStartup) {
   if (!gotLock) {
     app.quit();
   } else {
-    app.on("second-instance", () => {
-      showCompactWindow({ autoHide: true });
+    app.on("second-instance", (_event, commandLine) => {
+      if (commandLine.includes(OPEN_SETTINGS_ARG)) {
+        openSettingsWindow();
+      } else {
+        showCompactWindow({ autoHide: true });
+      }
     });
 
     app.whenReady().then(() => {
       if (process.platform === "win32") {
         app.setAppUserModelId("com.voxtidy.desktop");
       }
+      currentUiLocale = detectSupportedLocale(app.getLocale());
+      setupIpc();
       createWindow();
       createTray();
       registerHotkey(currentHotkey);
-      setupIpc();
     });
 
     app.on("window-all-closed", () => {

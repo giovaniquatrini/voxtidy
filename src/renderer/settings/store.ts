@@ -1,6 +1,8 @@
 import type { CleanupMode, GlossaryEntry } from "../../shared/textCleanup";
+import type { UiLanguage } from "../../shared/i18n";
 
 export type Settings = {
+  uiLanguage: UiLanguage;
   language: string | null;
   autoPaste: boolean;
   autoPasteDelayMs: number;
@@ -15,6 +17,7 @@ const LEGACY_SETTINGS_KEY = "GV_SETTINGS_V1";
 const LEGACY_API_KEY = "GROQ_API_KEY";
 
 const DEFAULTS: Settings = {
+  uiLanguage: "system",
   language: null,
   autoPaste: true,
   autoPasteDelayMs: 180,
@@ -88,6 +91,7 @@ export function consumeLegacyApiKey(): string {
 
 function sanitizeSettings(value: Partial<Settings>): Settings {
   return {
+    uiLanguage: sanitizeUiLanguage(value.uiLanguage),
     language: sanitizeLanguage(value.language),
     autoPaste: value.autoPaste ?? DEFAULTS.autoPaste,
     autoPasteDelayMs: clampNumber(
@@ -100,6 +104,12 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
     glossary: sanitizeGlossary(value.glossary),
     hotkey: String(value.hotkey || DEFAULTS.hotkey).trim() || DEFAULTS.hotkey,
   };
+}
+
+function sanitizeUiLanguage(value: unknown): UiLanguage {
+  return value === "en" || value === "pt-BR" || value === "es"
+    ? value
+    : "system";
 }
 
 function sanitizeLanguage(value: unknown): string | null {

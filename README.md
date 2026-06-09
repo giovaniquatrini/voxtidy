@@ -12,6 +12,7 @@ VoxTidy is a tiny tray app for people who want to speak anywhere on Windows and 
 
 - Global hotkey for fast dictation.
 - Optional launch at Windows sign-in.
+- Interface automatically follows Windows, with English, Portuguese, and Spanish overrides.
 - Groq `whisper-large-v3-turbo` transcription by default.
 - Local cleanup for repeated words, filler words, spacing, capitalization, and punctuation.
 - Optional smart cleanup with Groq Chat for heavier rewrite cleanup without changing meaning.

@@ -1,8 +1,15 @@
 import "./ui/styles.css";
+import type { SupportedLocale } from "../shared/i18n";
 import { audioManager } from "./audio/audioManager";
+import {
+  configureI18n,
+  getCurrentLocale,
+  setUiLanguage,
+  t,
+} from "./i18n";
+import { loadSettings, type Settings } from "./settings/store";
 import { cleanupTranscript } from "./text/textManager";
-import { createOverlay } from "./ui/overlay";
-import { loadSettings } from "./settings/store";
+import { createOverlay, type OverlayUI } from "./ui/overlay";
 import { mountSettings } from "./view";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -11,27 +18,37 @@ declare global {
   interface Window {
     groqvoice: {
       onToggleRecord: (cb: () => void) => () => void;
-      getApiKey: () => Promise<{ ok: true; apiKey: string } | { ok: false; error: string }>;
+      getApiKey: () => Promise<
+        { ok: true; apiKey: string } | { ok: false; error: string }
+      >;
       setApiKey: (apiKey: string) => Promise<Result>;
-      transcribeAudio: (p: {
+      transcribeAudio: (payload: {
         audio: ArrayBuffer;
         mimeType: string;
         language: string | null;
-      }) => Promise<({ ok: true; text: string } | { ok: false; error: string })>;
-      cleanTranscript: (p: {
+      }) => Promise<
+        { ok: true; text: string } | { ok: false; error: string }
+      >;
+      cleanTranscript: (payload: {
         text: string;
         glossary: Array<{ from: string; to: string }>;
-      }) => Promise<({ ok: true; text: string } | { ok: false; error: string })>;
-      pasteText: (p: {
+      }) => Promise<
+        { ok: true; text: string } | { ok: false; error: string }
+      >;
+      pasteText: (payload: {
         text: string;
         paste: boolean;
         delayMs: number;
       }) => Promise<Result>;
     };
     system: {
+      getSystemLocale: () => Promise<
+        { ok: true; locale: SupportedLocale } | { ok: false; error: string }
+      >;
+      setUiLocale: (locale: SupportedLocale) => Promise<Result>;
       onOpenSettings: (cb: () => void) => () => void;
       onCloseSettings: (cb: () => void) => () => void;
-      setHotkey: (acc: string) => Promise<Result>;
+      setHotkey: (accelerator: string) => Promise<Result>;
       getStartAtLogin: () => Promise<
         | { ok: true; enabled: boolean; available: boolean }
         | { ok: false; error: string }
@@ -45,160 +62,182 @@ declare global {
   }
 }
 
-const ui = createOverlay();
-let autoHideTimer: number | null = null;
+void bootstrap();
 
-function clearAutoHide() {
-  if (autoHideTimer) window.clearTimeout(autoHideTimer);
-  autoHideTimer = null;
-}
-
-function scheduleAutoHide(delayMs = 5000) {
-  clearAutoHide();
-  autoHideTimer = window.setTimeout(() => {
-    autoHideTimer = null;
-    void window.system.hideWindow();
-  }, delayMs);
-}
-
-void mountSettings({
-  closeSettings: () => ui.closeSettings(),
-  onSaved: () => {
-    ui.setState("idle", "Settings saved");
-    ui.setToast("Settings saved");
-    scheduleAutoHide();
-  },
-});
-
-function openSettings() {
-  clearAutoHide();
-  ui.openSettings();
-}
-
-ui.onSettings(openSettings);
-window.system.onOpenSettings(openSettings);
-window.system.onCloseSettings(() => ui.closeSettings());
-
-let t0 = 0;
-let timerId: number | null = null;
-
-function startTimer() {
-  t0 = performance.now();
-  stopTimer();
-  timerId = window.setInterval(
-    () => ui.updateTimer(performance.now() - t0),
-    200
+async function bootstrap(): Promise<void> {
+  const settings = loadSettings();
+  const localeResult = await window.system.getSystemLocale();
+  configureI18n(
+    localeResult.ok ? localeResult.locale : "en",
+    settings.uiLanguage
   );
-}
+  await window.system.setUiLocale(getCurrentLocale());
 
-function stopTimer() {
-  if (timerId) window.clearInterval(timerId);
-  timerId = null;
-}
+  const ui = createOverlay();
+  let autoHideTimer: number | null = null;
+  let startedAt = 0;
+  let recordingTimer: number | null = null;
 
-async function startRecording() {
-  clearAutoHide();
-  ui.setState("recording", "Listening...");
-  await audioManager.start();
-  startTimer();
-}
-
-async function stopRecordingAndSend() {
-  try {
-    ui.setState("sending", "Transcribing...");
-    stopTimer();
-    const blob = await audioManager.stop();
-    const cfg = loadSettings();
-
-    const transcription = await window.groqvoice.transcribeAudio({
-      audio: await blob.arrayBuffer(),
-      mimeType: blob.type || "audio/webm",
-      language: cfg.language,
-    });
-    if ("error" in transcription) throw new Error(transcription.error);
-
-    let text = cleanupTranscript(transcription.text, {
-      autoPunctuation: cfg.autoPunctuation,
-      mode: cfg.cleanupMode,
-      glossary: cfg.glossary,
-    });
-
-    if (cfg.cleanupMode === "smart") {
-      ui.setState("cleaning", "Cleaning transcript...");
-      const smartCleanup = await window.groqvoice.cleanTranscript({
-        text,
-        glossary: cfg.glossary,
-      });
-      if (smartCleanup.ok) {
-        text = cleanupTranscript(smartCleanup.text, {
-          autoPunctuation: cfg.autoPunctuation,
-          mode: "off",
-          glossary: cfg.glossary,
-        });
-      } else {
-        ui.setToast("Smart cleanup failed; pasted local cleanup");
-      }
-    }
-
-    ui.setState("pasting", cfg.autoPaste ? "Pasting..." : "Copying...");
-    const pasteResult = await window.groqvoice.pasteText({
-      text,
-      paste: cfg.autoPaste,
-      delayMs: cfg.autoPasteDelayMs,
-    });
-
-    ui.setState(
-      pasteResult.ok ? "done" : "error",
-      "error" in pasteResult ? pasteResult.error : "Done"
-    );
-
-    if (!("error" in pasteResult)) setTimeout(() => window.system.hideWindow(), 150);
-  } catch (error: unknown) {
-    ui.setState("error", error instanceof Error ? error.message : String(error));
-  } finally {
-    stopTimer();
+  function clearAutoHide() {
+    if (autoHideTimer) window.clearTimeout(autoHideTimer);
+    autoHideTimer = null;
   }
-}
 
-async function hasApiKey(): Promise<boolean> {
-  const result = await window.groqvoice.getApiKey();
-  return result.ok && Boolean(result.apiKey);
-}
-
-async function toggle() {
-  if (!audioManager.recording) {
-    if (!(await hasApiKey())) {
-      ui.openSettings();
-      return;
-    }
-    await startRecording();
-  } else {
-    await stopRecordingAndSend();
-  }
-}
-
-ui.onMic(() => {
-  void toggle();
-});
-window.groqvoice.onToggleRecord(() => {
-  void toggle();
-});
-
-window.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
-
-  void (async () => {
+  function scheduleAutoHide(delayMs = 5000) {
     clearAutoHide();
-    if (ui.isSettingsOpen()) {
-      ui.closeSettings();
-      return;
-    }
+    autoHideTimer = window.setTimeout(() => {
+      autoHideTimer = null;
+      void window.system.hideWindow();
+    }, delayMs);
+  }
 
-    if (audioManager.recording) {
+  function startTimer() {
+    startedAt = performance.now();
+    stopTimer();
+    recordingTimer = window.setInterval(
+      () => ui.updateTimer(performance.now() - startedAt),
+      200
+    );
+  }
+
+  function stopTimer() {
+    if (recordingTimer) window.clearInterval(recordingTimer);
+    recordingTimer = null;
+  }
+
+  async function openSettings() {
+    clearAutoHide();
+    await mountSettings({
+      closeSettings: () => ui.closeSettings(),
+      onSaved: async (next) => applySavedSettings(ui, next, scheduleAutoHide),
+    });
+    ui.openSettings();
+  }
+
+  async function startRecording() {
+    clearAutoHide();
+    ui.setState("recording", t("listening"));
+    await audioManager.start();
+    startTimer();
+  }
+
+  async function stopRecordingAndSend() {
+    try {
+      ui.setState("sending", t("transcribingDetail"));
       stopTimer();
-      await audioManager.stop();
-      ui.setState("idle", "Canceled");
+      const blob = await audioManager.stop();
+      const current = loadSettings();
+
+      const transcription = await window.groqvoice.transcribeAudio({
+        audio: await blob.arrayBuffer(),
+        mimeType: blob.type || "audio/webm",
+        language: current.language,
+      });
+      if ("error" in transcription) throw new Error(transcription.error);
+
+      let text = cleanupTranscript(transcription.text, {
+        autoPunctuation: current.autoPunctuation,
+        mode: current.cleanupMode,
+        glossary: current.glossary,
+      });
+
+      if (current.cleanupMode === "smart") {
+        ui.setState("cleaning", t("cleaningDetail"));
+        const smartCleanup = await window.groqvoice.cleanTranscript({
+          text,
+          glossary: current.glossary,
+        });
+        if (smartCleanup.ok) {
+          text = cleanupTranscript(smartCleanup.text, {
+            autoPunctuation: current.autoPunctuation,
+            mode: "off",
+            glossary: current.glossary,
+          });
+        } else {
+          ui.setToast(t("smartCleanupFallback"));
+        }
+      }
+
+      ui.setState(
+        "pasting",
+        current.autoPaste ? t("pastingDetail") : t("copyingDetail")
+      );
+      const pasteResult = await window.groqvoice.pasteText({
+        text,
+        paste: current.autoPaste,
+        delayMs: current.autoPasteDelayMs,
+      });
+
+      ui.setState(
+        pasteResult.ok ? "done" : "error",
+        "error" in pasteResult ? pasteResult.error : t("done")
+      );
+
+      if (pasteResult.ok) {
+        setTimeout(() => window.system.hideWindow(), 150);
+      }
+    } catch (error: unknown) {
+      ui.setState(
+        "error",
+        error instanceof Error ? error.message : String(error)
+      );
+    } finally {
+      stopTimer();
     }
-    await window.system.hideWindow();
-  })();
-});
+  }
+
+  async function hasApiKey(): Promise<boolean> {
+    const result = await window.groqvoice.getApiKey();
+    return result.ok && Boolean(result.apiKey);
+  }
+
+  async function toggle() {
+    if (!audioManager.recording) {
+      if (!(await hasApiKey())) {
+        await openSettings();
+        return;
+      }
+      await startRecording();
+    } else {
+      await stopRecordingAndSend();
+    }
+  }
+
+  ui.onSettings(() => void openSettings());
+  ui.onMic(() => void toggle());
+  window.groqvoice.onToggleRecord(() => void toggle());
+  window.system.onOpenSettings(() => void openSettings());
+  window.system.onCloseSettings(() => ui.closeSettings());
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+
+    void (async () => {
+      clearAutoHide();
+      if (ui.isSettingsOpen()) {
+        ui.closeSettings();
+        return;
+      }
+
+      if (audioManager.recording) {
+        stopTimer();
+        await audioManager.stop();
+        ui.setState("idle", t("canceled"));
+      }
+      await window.system.hideWindow();
+    })();
+  });
+}
+
+async function applySavedSettings(
+  ui: OverlayUI,
+  settings: Settings,
+  scheduleAutoHide: () => void
+): Promise<void> {
+  setUiLanguage(settings.uiLanguage);
+  await window.system.setUiLocale(getCurrentLocale());
+  ui.refreshLanguage();
+  ui.setState("idle", t("settingsSaved"));
+  ui.setToast(t("settingsSaved"));
+  scheduleAutoHide();
+}

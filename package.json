@@ -20,7 +20,8 @@
     "lint": "eslint --ext .ts,.tsx .",
     "typecheck": "tsc --noEmit",
     "test:cleanup": "node scripts/run-cleanup-tests.cjs",
-    "test": "npm run typecheck && npm run lint && npm run test:cleanup"
+    "test:i18n": "node scripts/run-i18n-tests.cjs",
+    "test": "npm run typecheck && npm run lint && npm run test:cleanup && npm run test:i18n"
   },
   "keywords": [
     "dictation",
