@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("groqvoice", {
 });
 
 contextBridge.exposeInMainWorld("system", {
+  getAppIcon: () => ipcRenderer.invoke("get-app-icon"),
   getSystemLocale: () => ipcRenderer.invoke("get-system-locale"),
   setUiLocale: (locale: string) => ipcRenderer.invoke("set-ui-locale", locale),
   onOpenSettings: (cb: () => void) => {

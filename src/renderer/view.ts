@@ -24,9 +24,10 @@ export async function mountSettings({
   }
 
   const cfg = loadSettings();
-  const [savedApiKey, startAtLoginState] = await Promise.all([
+  const [savedApiKey, startAtLoginState, appIconResult] = await Promise.all([
     loadApiKey(),
     window.system.getStartAtLogin(),
+    window.system.getAppIcon(),
   ]);
 
   modal.replaceChildren();
@@ -75,7 +76,14 @@ export async function mountSettings({
   identity.className = "gv-settings-identity";
   const logo = document.createElement("div");
   logo.className = "gv-settings-logo";
-  logo.textContent = "V";
+  if (appIconResult.ok) {
+    const image = document.createElement("img");
+    image.src = appIconResult.dataUrl;
+    image.alt = "";
+    logo.appendChild(image);
+  } else {
+    logo.textContent = "V";
+  }
   const heading = document.createElement("div");
   const title = document.createElement("h1");
   title.textContent = `${t("appName")} ${t("settingsTitle")}`;

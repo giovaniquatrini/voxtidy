@@ -42,6 +42,9 @@ declare global {
       }) => Promise<Result>;
     };
     system: {
+      getAppIcon: () => Promise<
+        { ok: true; dataUrl: string } | { ok: false; error: string }
+      >;
       getSystemLocale: () => Promise<
         { ok: true; locale: SupportedLocale } | { ok: false; error: string }
       >;

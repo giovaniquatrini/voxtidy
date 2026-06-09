@@ -192,6 +192,16 @@ function registerHotkey(accelerator: string): IpcResult {
 }
 
 function setupIpc() {
+  ipcMain.handle("get-app-icon", (): IpcResult<{ dataUrl: string }> => {
+    try {
+      const iconPath = resolveAsset("assets", "icon.png");
+      const icon = fs.readFileSync(iconPath).toString("base64");
+      return { ok: true, dataUrl: `data:image/png;base64,${icon}` };
+    } catch (error) {
+      return { ok: false, error: getErrorMessage(error) };
+    }
+  });
+
   ipcMain.handle(
     "get-system-locale",
     (): IpcResult<{ locale: SupportedLocale }> => ({
