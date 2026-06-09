@@ -269,6 +269,15 @@ button {
   display: block;
 }
 
+.gv-tab-panel > .gv-field,
+.gv-tab-panel > .gv-switch-field {
+  margin-bottom: 18px;
+}
+
+.gv-tab-panel > :last-child {
+  margin-bottom: 0;
+}
+
 .gv-settings-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -457,6 +466,7 @@ button {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  margin-top: 2px;
 }
 
 .gv-mode-option {
