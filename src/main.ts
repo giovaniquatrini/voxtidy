@@ -228,6 +228,55 @@ function setupIpc() {
     registerHotkey(String(accelerator ?? ""))
   );
 
+  ipcMain.handle(
+    "get-start-at-login",
+    (): IpcResult<{ enabled: boolean; available: boolean }> => {
+      if (process.platform !== "win32" || !app.isPackaged) {
+        return { ok: true, enabled: false, available: false };
+      }
+
+      try {
+        const settings = app.getLoginItemSettings({
+          path: process.execPath,
+        });
+        return {
+          ok: true,
+          enabled: settings.openAtLogin,
+          available: true,
+        };
+      } catch (error) {
+        return { ok: false, error: getErrorMessage(error) };
+      }
+    }
+  );
+
+  ipcMain.handle("set-start-at-login", (_event, enabled: unknown): IpcResult => {
+    if (process.platform !== "win32" || !app.isPackaged) {
+      return {
+        ok: false,
+        error: "Start with Windows is available in the packaged app",
+      };
+    }
+
+    try {
+      app.setLoginItemSettings({
+        openAtLogin: Boolean(enabled),
+        path: process.execPath,
+      });
+
+      const settings = app.getLoginItemSettings({
+        path: process.execPath,
+      });
+      if (settings.openAtLogin !== Boolean(enabled)) {
+        throw new Error("Windows did not apply the startup setting");
+      }
+
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: getErrorMessage(error) };
+    }
+  });
+
   ipcMain.handle("focus-window", (): IpcResult => {
     if (!win) return { ok: false, error: "Window unavailable" };
     showCompactWindow({ autoHide: true });

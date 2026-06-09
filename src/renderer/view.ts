@@ -20,6 +20,7 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
 
   const cfg = loadSettings();
   const savedApiKey = await loadApiKey();
+  const startAtLoginState = await window.system.getStartAtLogin();
 
   const title = document.createElement("div");
   title.className = "gv-modal-title";
@@ -40,6 +41,14 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
   cleanupMode.value = cfg.cleanupMode;
 
   const autoPaste = elCheckbox(cfg.autoPaste);
+  const startAtLogin = elCheckbox(
+    startAtLoginState.ok && startAtLoginState.enabled
+  );
+  startAtLogin.disabled =
+    !startAtLoginState.ok || !startAtLoginState.available;
+  if (startAtLogin.disabled) {
+    startAtLogin.title = "Available in the packaged Windows app";
+  }
   const delay = elNumber(cfg.autoPasteDelayMs, 50, 500, 10);
   const autoPunct = elCheckbox(cfg.autoPunctuation);
   const glossary = elTextarea(formatGlossary(cfg.glossary));
@@ -57,6 +66,7 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
       row("Hotkey", hotkey),
       row("Language", language),
       row("Auto paste", wrap(autoPaste)),
+      row("Start with Windows", wrap(startAtLogin)),
       row("Paste delay", delay),
     ]),
     section("Cleanup", [
@@ -90,6 +100,16 @@ export async function mountSettings({ closeSettings, onSaved }: SettingsHandlers
       if ("error" in hotkeyResult) {
         toast(hotkeyResult.error);
         return;
+      }
+
+      if (!startAtLogin.disabled) {
+        const startupResult = await window.system.setStartAtLogin(
+          startAtLogin.checked
+        );
+        if ("error" in startupResult) {
+          toast(startupResult.error);
+          return;
+        }
       }
 
       closeSettings();

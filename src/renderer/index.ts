@@ -32,6 +32,11 @@ declare global {
       onOpenSettings: (cb: () => void) => () => void;
       onCloseSettings: (cb: () => void) => () => void;
       setHotkey: (acc: string) => Promise<Result>;
+      getStartAtLogin: () => Promise<
+        | { ok: true; enabled: boolean; available: boolean }
+        | { ok: false; error: string }
+      >;
+      setStartAtLogin: (enabled: boolean) => Promise<Result>;
       hideWindow: () => Promise<void>;
       focusWindow: () => Promise<Result>;
       enableFocus: () => Promise<Result>;

@@ -34,6 +34,9 @@ contextBridge.exposeInMainWorld("system", {
   },
   setHotkey: (accelerator: string) =>
     ipcRenderer.invoke("set-hotkey", accelerator),
+  getStartAtLogin: () => ipcRenderer.invoke("get-start-at-login"),
+  setStartAtLogin: (enabled: boolean) =>
+    ipcRenderer.invoke("set-start-at-login", enabled),
   hideWindow: () => ipcRenderer.invoke("hide-window"),
   focusWindow: () => ipcRenderer.invoke("focus-window"),
   enableFocus: () => ipcRenderer.invoke("enable-focus"),
