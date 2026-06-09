@@ -1,7 +1,7 @@
 {
   "name": "voxtidy",
   "productName": "VoxTidy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Windows voice typing that cleans messy speech before paste.",
   "main": ".vite/build/main.js",
   "repository": {

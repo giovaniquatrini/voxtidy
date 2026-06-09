@@ -57,7 +57,7 @@ npm run make
 
 `npm run make` produces a Windows installer through Electron Forge Squirrel and a Windows ZIP package for portable-style release distribution.
 
-Maintainers publish a release by pushing a version tag such as `v1.0.0`. GitHub Actions tests the project, builds the Windows artifacts, and attaches them to the corresponding GitHub Release.
+Maintainers publish a release by pushing a version tag such as `v1.0.1`. GitHub Actions tests the project, builds the Windows artifacts, and attaches them to the corresponding GitHub Release.
 
 ## Cleanup Modes
 
