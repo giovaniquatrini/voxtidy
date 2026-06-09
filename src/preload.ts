@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld("system", {
   getAppIcon: () => ipcRenderer.invoke("get-app-icon"),
   getSystemLocale: () => ipcRenderer.invoke("get-system-locale"),
   setUiLocale: (locale: string) => ipcRenderer.invoke("set-ui-locale", locale),
+  setOverlayBusy: (busy: boolean) =>
+    ipcRenderer.invoke("set-overlay-busy", busy),
   onOpenSettings: (cb: () => void) => {
     const listener = () => cb();
     ipcRenderer.on("open-settings", listener);

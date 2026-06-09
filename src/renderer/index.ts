@@ -49,6 +49,7 @@ declare global {
         { ok: true; locale: SupportedLocale } | { ok: false; error: string }
       >;
       setUiLocale: (locale: SupportedLocale) => Promise<Result>;
+      setOverlayBusy: (busy: boolean) => Promise<Result>;
       onOpenSettings: (cb: () => void) => () => void;
       onCloseSettings: (cb: () => void) => () => void;
       setHotkey: (accelerator: string) => Promise<Result>;
@@ -119,9 +120,15 @@ async function bootstrap(): Promise<void> {
 
   async function startRecording() {
     clearAutoHide();
+    await window.system.setOverlayBusy(true);
     ui.setState("recording", t("listening"));
-    await audioManager.start();
-    startTimer();
+    try {
+      await audioManager.start();
+      startTimer();
+    } catch (error) {
+      await window.system.setOverlayBusy(false);
+      throw error;
+    }
   }
 
   async function stopRecordingAndSend() {
@@ -186,6 +193,7 @@ async function bootstrap(): Promise<void> {
       );
     } finally {
       stopTimer();
+      await window.system.setOverlayBusy(false);
     }
   }
 
@@ -225,6 +233,7 @@ async function bootstrap(): Promise<void> {
       if (audioManager.recording) {
         stopTimer();
         await audioManager.stop();
+        await window.system.setOverlayBusy(false);
         ui.setState("idle", t("canceled"));
       }
       await window.system.hideWindow();

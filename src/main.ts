@@ -47,6 +47,7 @@ let tray: Tray | null = null;
 let currentHotkey = "Control+Space";
 let currentUiLocale: SupportedLocale = "en";
 let settingsVisible = false;
+let overlayBusy = false;
 let compactAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 let ignoreSettingsBlurUntil = 0;
 const OPEN_SETTINGS_ARG = "--settings";
@@ -164,10 +165,12 @@ function updateTrayMenu(): void {
 function onHotkey() {
   const windowRef = win;
   if (!windowRef) return;
-  clearCompactAutoHide();
-  placeWindowAtBottomRight(COMPACT_SIZE);
-  windowRef.showInactive();
-  windowRef.webContents.send("toggle-record");
+  revealCompactWindow();
+  setTimeout(() => {
+    if (!windowRef.isDestroyed()) {
+      windowRef.webContents.send("toggle-record");
+    }
+  }, 40);
 }
 
 function registerHotkey(accelerator: string): IpcResult {
@@ -266,7 +269,7 @@ function setupIpc() {
     try {
       const { text, paste, delayMs } = validatePastePayload(payload);
       clipboard.writeText(text);
-      hideWindow();
+      hideWindow({ force: true });
 
       if (!paste || process.platform !== "win32") return { ok: true };
 
@@ -285,6 +288,14 @@ function setupIpc() {
 
   ipcMain.handle("hide-window", () => {
     hideWindow();
+  });
+
+  ipcMain.handle("set-overlay-busy", (_event, busy: unknown): IpcResult => {
+    overlayBusy = Boolean(busy);
+    if (overlayBusy) {
+      revealCompactWindow();
+    }
+    return { ok: true };
   });
 
   ipcMain.handle("set-hotkey", (_event, accelerator: unknown): IpcResult =>
@@ -379,12 +390,22 @@ function setupIpc() {
 }
 
 function showCompactWindow(options: { autoHide?: boolean } = {}): void {
+  revealCompactWindow();
+  if (options.autoHide) scheduleCompactAutoHide();
+}
+
+function revealCompactWindow(): void {
   if (!win) return;
+  clearCompactAutoHide();
   settingsVisible = false;
+  if (win.isMinimized()) win.restore();
+  win.setOpacity(1);
+  win.setAlwaysOnTop(true, "screen-saver");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   placeWindowAtBottomRight(COMPACT_SIZE);
   win.setSkipTaskbar(true);
   win.showInactive();
-  if (options.autoHide) scheduleCompactAutoHide();
+  win.moveTop();
 }
 
 function openSettingsWindow(): void {
@@ -412,7 +433,8 @@ function sendOpenSettings(): void {
   win.webContents.send("open-settings");
 }
 
-function hideWindow(): void {
+function hideWindow(options: { force?: boolean } = {}): void {
+  if (overlayBusy && !options.force) return;
   clearCompactAutoHide();
   settingsVisible = false;
   win?.setSkipTaskbar(true);
@@ -423,7 +445,7 @@ function scheduleCompactAutoHide(): void {
   clearCompactAutoHide();
   compactAutoHideTimer = setTimeout(() => {
     compactAutoHideTimer = null;
-    if (!settingsVisible) win?.hide();
+    if (!settingsVisible && !overlayBusy) win?.hide();
   }, COMPACT_AUTO_HIDE_MS);
 }
 
