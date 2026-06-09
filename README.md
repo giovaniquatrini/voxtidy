@@ -3,6 +3,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Built with Electron](https://img.shields.io/badge/built%20with-Electron-47848f.svg)](https://www.electronjs.org/)
 [![Speech engine: Groq](https://img.shields.io/badge/speech-Groq%20Whisper-orange.svg)](https://groq.com/)
+[![Latest release](https://img.shields.io/github/v/release/giovaniquatrini/voxtidy?display_name=tag)](https://github.com/giovaniquatrini/voxtidy/releases/latest)
 
 Windows voice typing that cleans messy speech before paste.
 
@@ -22,12 +23,19 @@ VoxTidy is a tiny tray app for people who want to speak anywhere on Windows and 
 
 ## Install
 
-1. Download the latest Windows release from GitHub Releases.
+1. Download the Windows installer from the [latest release](https://github.com/giovaniquatrini/voxtidy/releases/latest).
 2. Launch VoxTidy.
 3. Add your Groq API key in Settings.
 4. Use the tray app or global hotkey to dictate.
 
 When auto paste is enabled, VoxTidy copies the cleaned transcript to the clipboard and sends `Ctrl+V` to the active Windows app. When disabled, it only copies the cleaned transcript.
+
+### Downloads
+
+- [Latest Windows release](https://github.com/giovaniquatrini/voxtidy/releases/latest)
+- [All releases and release notes](https://github.com/giovaniquatrini/voxtidy/releases)
+
+Each release includes a Windows installer (`Setup.exe`) and a ZIP package.
 
 ## Build From Source
 
@@ -48,6 +56,8 @@ npm run make
 ```
 
 `npm run make` produces a Windows installer through Electron Forge Squirrel and a Windows ZIP package for portable-style release distribution.
+
+Maintainers publish a release by pushing a version tag such as `v1.0.0`. GitHub Actions tests the project, builds the Windows artifacts, and attaches them to the corresponding GitHub Release.
 
 ## Cleanup Modes
 
