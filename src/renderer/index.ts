@@ -98,6 +98,7 @@ async function bootstrap(): Promise<void> {
   function startTimer() {
     startedAt = performance.now();
     stopTimer();
+    ui.updateTimer(0);
     recordingTimer = window.setInterval(
       () => ui.updateTimer(performance.now() - startedAt),
       200
