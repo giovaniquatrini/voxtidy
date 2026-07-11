@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-07-11
+
+### Added
+
+- Added a microphone selector in Settings to choose which input device records
+  the audio that gets transcribed.
+- Added a live input level meter in Settings so you can speak and compare how
+  well each microphone captures your voice.
+- Added a live input level indicator to the recording overlay so you can see
+  your voice being captured while dictating.
+
 ## [1.0.1] - 2026-06-09
 
 ### Changed
@@ -43,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed spacing and scrolling in the cleanup settings.
 - Fixed packaged application icon resolution.
 
-[Unreleased]: https://github.com/giovaniquatrini/voxtidy/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/giovaniquatrini/voxtidy/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/giovaniquatrini/voxtidy/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/giovaniquatrini/voxtidy/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/giovaniquatrini/voxtidy/releases/tag/v1.0.0
