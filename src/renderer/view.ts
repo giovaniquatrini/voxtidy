@@ -6,12 +6,23 @@ import {
   type Settings,
 } from "./settings/store";
 import type { CleanupMode, GlossaryEntry } from "./text/textManager";
+import { createLevelMeter, type LevelMeter } from "./audio/levelMeter";
 import { getSystemLocale, t } from "./i18n";
 
 type SettingsHandlers = {
   closeSettings: () => void;
   onSaved: (settings: Settings) => void | Promise<void>;
 };
+
+let activeLevelMeter: LevelMeter | null = null;
+let activeModalObserver: MutationObserver | null = null;
+
+function stopLevelMonitoring(): void {
+  activeLevelMeter?.stop();
+  activeLevelMeter = null;
+  activeModalObserver?.disconnect();
+  activeModalObserver = null;
+}
 
 export async function mountSettings({
   closeSettings,
@@ -23,12 +34,17 @@ export async function mountSettings({
     return;
   }
 
+  // Release any microphone stream left over from a previous open.
+  stopLevelMonitoring();
+
   const cfg = loadSettings();
-  const [savedApiKey, startAtLoginState, appIconResult] = await Promise.all([
-    loadApiKey(),
-    window.system.getStartAtLogin(),
-    window.system.getAppIcon(),
-  ]);
+  const [savedApiKey, startAtLoginState, appIconResult, microphones] =
+    await Promise.all([
+      loadApiKey(),
+      window.system.getStartAtLogin(),
+      window.system.getAppIcon(),
+      listMicrophones(),
+    ]);
 
   modal.replaceChildren();
 
@@ -58,6 +74,33 @@ export async function mountSettings({
     ["es", t("languageSpanish")],
   ]);
   transcriptionLanguage.value = cfg.language ?? "";
+
+  const microphone = select([
+    ["", t("microphoneDefault")],
+    ...microphones.map(
+      (device, index): [string, string] => [
+        device.deviceId,
+        device.label || t("microphoneFallback", { index: index + 1 }),
+      ]
+    ),
+  ]);
+  microphone.value = cfg.micDeviceId ?? "";
+
+  const levelMask = document.createElement("div");
+  levelMask.className = "gv-level-mask";
+  const level = document.createElement("div");
+  level.className = "gv-level";
+  level.setAttribute("aria-hidden", "true");
+  level.appendChild(levelMask);
+
+  const micControl = document.createElement("div");
+  micControl.className = "gv-mic-control";
+  micControl.append(microphone, level);
+  const micField = field(t("microphone"), t("microphoneHelp"), micControl);
+
+  const setLevel = (value: number) => {
+    levelMask.style.width = `${Math.round((1 - value) * 100)}%`;
+  };
 
   const autoPaste = checkbox(cfg.autoPaste);
   const startAtLogin = checkbox(
@@ -148,6 +191,7 @@ export async function mountSettings({
       t("transcriptionLanguageHelp"),
       transcriptionLanguage
     ),
+    micField,
     field(t("hotkey"), t("hotkeyHelp"), hotkey),
     field(t("pasteDelay"), t("pasteDelayHelp"), delayControl),
     switchField(t("autoPaste"), t("autoPasteHelp"), autoPaste),
@@ -224,6 +268,7 @@ export async function mountSettings({
         autoPunctuation: autoPunctuation.checked,
         cleanupMode: selectedMode(modeInputs),
         glossary: parseGlossary(glossary.value),
+        micDeviceId: microphone.value || null,
       });
 
       const hotkeyResult = await window.system.setHotkey(next.hotkey);
@@ -250,6 +295,20 @@ export async function mountSettings({
   };
 
   modal.append(header, tabList, content, footer);
+
+  activeLevelMeter = createLevelMeter({ onLevel: setLevel });
+  void activeLevelMeter.setDevice(microphone.value || null);
+  microphone.onchange = () =>
+    void activeLevelMeter?.setDevice(microphone.value || null);
+
+  // Every close path removes the "open" class; use it to release the mic.
+  activeModalObserver = new MutationObserver(() => {
+    if (!modal.classList.contains("open")) stopLevelMonitoring();
+  });
+  activeModalObserver.observe(modal, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
 
   function setSaving(saving: boolean) {
     save.disabled = saving;
@@ -437,6 +496,41 @@ function toast(message: string): void {
   element.textContent = message;
   element.classList.add("show");
   setTimeout(() => element.classList.remove("show"), 2200);
+}
+
+async function listMicrophones(): Promise<MediaDeviceInfo[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+
+  try {
+    let inputs = filterMicrophones(
+      await navigator.mediaDevices.enumerateDevices()
+    );
+
+    // Device labels are hidden until microphone permission is granted once.
+    if (inputs.some((device) => !device.label)) {
+      const stream: MediaStream | null = await navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .catch(() => null);
+      stream?.getTracks().forEach((track) => track.stop());
+      inputs = filterMicrophones(
+        await navigator.mediaDevices.enumerateDevices()
+      );
+    }
+
+    return inputs;
+  } catch {
+    return [];
+  }
+}
+
+function filterMicrophones(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
+  return devices.filter(
+    (device) =>
+      device.kind === "audioinput" &&
+      Boolean(device.deviceId) &&
+      device.deviceId !== "default" &&
+      device.deviceId !== "communications"
+  );
 }
 
 async function loadApiKey(): Promise<string> {

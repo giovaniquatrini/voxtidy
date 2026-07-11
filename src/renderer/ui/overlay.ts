@@ -16,6 +16,8 @@ export type OverlayUI = {
   onMic: (cb: () => void) => void;
   onSettings: (cb: () => void) => void;
   setToast: (msg: string) => void;
+  setLevel: (level: number) => void;
+  showLevel: (visible: boolean) => void;
   openSettings: () => void;
   closeSettings: () => void;
   isSettingsOpen: () => boolean;
@@ -56,6 +58,14 @@ export function createOverlay(): OverlayUI {
   const toast = document.createElement("div");
   toast.className = "gv-toast";
   root.appendChild(toast);
+
+  const levelBar = document.createElement("div");
+  levelBar.className = "gv-level-bar";
+  levelBar.setAttribute("aria-hidden", "true");
+  const levelBarMask = document.createElement("div");
+  levelBarMask.className = "gv-level-bar-mask";
+  levelBar.appendChild(levelBarMask);
+  root.appendChild(levelBar);
 
   const modal = document.createElement("div");
   modal.className = "gv-modal";
@@ -105,6 +115,16 @@ export function createOverlay(): OverlayUI {
     toastTimer = window.setTimeout(() => toast.classList.remove("show"), 1800);
   }
 
+  function setLevel(level: number) {
+    const clamped = Math.max(0, Math.min(1, level));
+    levelBarMask.style.width = `${Math.round((1 - clamped) * 100)}%`;
+  }
+
+  function showLevel(visible: boolean) {
+    levelBar.classList.toggle("active", visible);
+    if (!visible) setLevel(0);
+  }
+
   function openSettings() {
     modal.classList.add("open");
     void window.system.enableFocus();
@@ -127,6 +147,8 @@ export function createOverlay(): OverlayUI {
     onMic,
     onSettings,
     setToast,
+    setLevel,
+    showLevel,
     openSettings,
     closeSettings,
     isSettingsOpen,

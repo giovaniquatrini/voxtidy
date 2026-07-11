@@ -10,6 +10,7 @@ export type Settings = {
   cleanupMode: CleanupMode;
   glossary: GlossaryEntry[];
   hotkey: string;
+  micDeviceId: string | null;
 };
 
 const KEY = "VT_SETTINGS_V1";
@@ -25,6 +26,7 @@ const DEFAULTS: Settings = {
   cleanupMode: "light",
   glossary: [],
   hotkey: "Control+Space",
+  micDeviceId: null,
 };
 
 let cache: Settings | null = null;
@@ -103,7 +105,13 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
     cleanupMode: sanitizeCleanupMode(value.cleanupMode),
     glossary: sanitizeGlossary(value.glossary),
     hotkey: String(value.hotkey || DEFAULTS.hotkey).trim() || DEFAULTS.hotkey,
+    micDeviceId: sanitizeDeviceId(value.micDeviceId),
   };
+}
+
+function sanitizeDeviceId(value: unknown): string | null {
+  const deviceId = String(value ?? "").trim();
+  return deviceId || null;
 }
 
 function sanitizeUiLanguage(value: unknown): UiLanguage {

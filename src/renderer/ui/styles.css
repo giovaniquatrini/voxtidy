@@ -152,6 +152,31 @@ button {
   border-radius: 6px;
 }
 
+.gv-level-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  overflow: hidden;
+  background: linear-gradient(90deg, #57c98a 0%, #d9c15a 62%, #e5645a 100%);
+  opacity: 0;
+  transition: opacity 160ms ease;
+  pointer-events: none;
+}
+
+.gv-level-bar.active {
+  opacity: 1;
+}
+
+.gv-level-bar-mask {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 100%;
+  background: var(--bg);
+  transition: width 70ms linear;
+}
+
 .gv-modal {
   position: absolute;
   inset: 0;
@@ -415,6 +440,29 @@ button {
   font-size: 12px;
   transform: translateY(-50%);
   pointer-events: none;
+}
+
+.gv-mic-control {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.gv-level {
+  position: relative;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #57c98a 0%, #d9c15a 62%, #e5645a 100%);
+  pointer-events: none;
+}
+
+.gv-level-mask {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 100%;
+  background: var(--surface-raised);
+  transition: width 70ms linear;
 }
 
 .gv-switch-field {

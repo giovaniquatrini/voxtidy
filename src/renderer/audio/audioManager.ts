@@ -2,6 +2,7 @@ import { t } from "../i18n";
 
 type StartOpts = {
   mimeType?: string;
+  deviceId?: string | null;
 };
 
 const MIME_CANDIDATES = [
@@ -21,18 +22,14 @@ export class AudioManager {
     return this._recording;
   }
 
+  get mediaStream(): MediaStream | null {
+    return this.stream;
+  }
+
   async start(opts: StartOpts = {}): Promise<void> {
     if (this._recording) return;
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        channelCount: 1,
-        sampleRate: 48000,
-      },
-      video: false,
-    });
+    this.stream = await openStream(opts.deviceId);
 
     try {
       this.chunks = [];
@@ -82,6 +79,40 @@ export class AudioManager {
     this.chunks = [];
     this._recording = false;
   }
+}
+
+async function openStream(deviceId?: string | null): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: buildAudioConstraints(deviceId),
+      video: false,
+    });
+  } catch (error) {
+    // The saved microphone may have been unplugged; fall back to the default.
+    if (deviceId && isDeviceUnavailable(error)) {
+      return navigator.mediaDevices.getUserMedia({
+        audio: buildAudioConstraints(null),
+        video: false,
+      });
+    }
+    throw error;
+  }
+}
+
+function buildAudioConstraints(deviceId?: string | null): MediaTrackConstraints {
+  const constraints: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    channelCount: 1,
+    sampleRate: 48000,
+  };
+  if (deviceId) constraints.deviceId = { exact: deviceId };
+  return constraints;
+}
+
+function isDeviceUnavailable(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name;
+  return name === "OverconstrainedError" || name === "NotFoundError";
 }
 
 function selectMimeType(preferred?: string): string {

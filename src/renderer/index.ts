@@ -1,6 +1,7 @@
 import "./ui/styles.css";
 import type { SupportedLocale } from "../shared/i18n";
 import { audioManager } from "./audio/audioManager";
+import { createStreamAnalyser, type StreamAnalyser } from "./audio/levelMeter";
 import {
   configureI18n,
   getCurrentLocale,
@@ -81,6 +82,13 @@ async function bootstrap(): Promise<void> {
   let autoHideTimer: number | null = null;
   let startedAt = 0;
   let recordingTimer: number | null = null;
+  let levelAnalyser: StreamAnalyser | null = null;
+
+  function stopLevelAnalyser() {
+    levelAnalyser?.stop();
+    levelAnalyser = null;
+    ui.showLevel(false);
+  }
 
   function clearAutoHide() {
     if (autoHideTimer) window.clearTimeout(autoHideTimer);
@@ -124,15 +132,30 @@ async function bootstrap(): Promise<void> {
     await window.system.setOverlayBusy(true);
     ui.setState("recording", t("listening"));
     try {
-      await audioManager.start();
+      await audioManager.start({ deviceId: loadSettings().micDeviceId });
       startTimer();
     } catch (error) {
       await window.system.setOverlayBusy(false);
       throw error;
     }
+
+    // The level meter is a non-fatal nicety; never let it abort recording.
+    const stream = audioManager.mediaStream;
+    if (stream) {
+      try {
+        levelAnalyser = createStreamAnalyser(stream, (level) =>
+          ui.setLevel(level)
+        );
+        ui.showLevel(true);
+      } catch (error) {
+        console.error("[level-meter] error:", error);
+        stopLevelAnalyser();
+      }
+    }
   }
 
   async function stopRecordingAndSend() {
+    stopLevelAnalyser();
     try {
       ui.setState("sending", t("transcribingDetail"));
       stopTimer();
@@ -233,6 +256,7 @@ async function bootstrap(): Promise<void> {
 
       if (audioManager.recording) {
         stopTimer();
+        stopLevelAnalyser();
         await audioManager.stop();
         await window.system.setOverlayBusy(false);
         ui.setState("idle", t("canceled"));
