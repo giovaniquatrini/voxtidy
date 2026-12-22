@@ -11,7 +11,9 @@ use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -57,7 +59,8 @@ impl Target {
         let hwnd = unsafe { GetForegroundWindow() };
         let mut pid = 0;
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-        (!hwnd.is_invalid() && pid != unsafe { GetCurrentProcessId() }).then_some(Self(hwnd.0 as isize))
+        (!hwnd.is_invalid() && pid != unsafe { GetCurrentProcessId() })
+            .then_some(Self(hwnd.0 as isize))
     }
 
     fn focus(self) -> bool {
@@ -95,9 +98,11 @@ pub fn set_clipboard(text: &str) -> Result<(), PasteError> {
         bytes.copy_from_nonoverlapping(wide.as_ptr(), wide.len());
         let _ = GlobalUnlock(memory);
         // On success Windows owns the memory.
-        SetClipboardData(CF_UNICODETEXT, Some(HANDLE(memory.0))).map(|_| ()).inspect_err(|_| {
-            let _ = GlobalFree(Some(memory));
-        })
+        SetClipboardData(CF_UNICODETEXT, Some(HANDLE(memory.0)))
+            .map(|_| ())
+            .inspect_err(|_| {
+                let _ = GlobalFree(Some(memory));
+            })
     })
 }
 
@@ -130,20 +135,38 @@ fn with_clipboard<T>(action: impl FnOnce() -> windows::core::Result<T>) -> Resul
 }
 
 fn held_modifiers() -> Vec<VIRTUAL_KEY> {
-    [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN]
-        .into_iter()
-        .filter(|key| unsafe { GetAsyncKeyState(key.0.into()) } < 0)
-        .collect()
+    [
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_LMENU,
+        VK_RMENU,
+        VK_LWIN,
+        VK_RWIN,
+    ]
+    .into_iter()
+    .filter(|key| unsafe { GetAsyncKeyState(key.0.into()) } < 0)
+    .collect()
 }
 
 fn send_ctrl_v() -> Result<(), PasteError> {
     let mut inputs = vec![key(VK_LCONTROL, false)];
     // Still held after waiting: release them, or the app would get another shortcut. This comes
     // after Ctrl goes down because releasing Alt on its own opens the menu of many apps.
-    inputs.extend(held_modifiers().into_iter().filter(|&vk| vk != VK_LCONTROL).map(|vk| key(vk, true)));
+    inputs.extend(
+        held_modifiers()
+            .into_iter()
+            .filter(|&vk| vk != VK_LCONTROL)
+            .map(|vk| key(vk, true)),
+    );
     inputs.extend([key(VK_V, false), key(VK_V, true), key(VK_LCONTROL, true)]);
     let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
-    if sent as usize == inputs.len() { Ok(()) } else { Err(PasteError::Blocked) }
+    if sent as usize == inputs.len() {
+        Ok(())
+    } else {
+        Err(PasteError::Blocked)
+    }
 }
 
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
@@ -158,7 +181,15 @@ fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     let scan = unsafe { MapVirtualKeyW(vk.0.into(), MAPVK_VK_TO_VSC) } as u16;
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
     }
 }
 

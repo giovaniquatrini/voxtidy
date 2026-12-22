@@ -5,6 +5,10 @@ edition = "2024"
 license = "AGPL-3.0-only"
 
 [dependencies]
+cpal = "0.16"
+fancy-regex = "0.16"
+flacenc = "0.5"
+serde = { version = "1", features = ["derive"] }
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_DataExchange",
@@ -13,6 +17,13 @@ windows = { version = "0.61", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+serde_json = "1"
+
+# Encoding audio is too slow without optimization.
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.dev]
 debug = "line-tables-only"

@@ -46,18 +46,38 @@ fn check_notepad(folder: &std::path::Path) -> bool {
     let ok = match find_window("voxtidy-check") {
         Some(window) => {
             let edit = unsafe { FindWindowExW(Some(window), None, w!("Edit"), None) }.unwrap();
-            run("Notepad", window, || {
-                let mut buffer = [0u16; 4096];
-                let read = unsafe {
-                    SendMessageW(edit, WM_GETTEXT, Some(WPARAM(buffer.len())), Some(LPARAM(buffer.as_mut_ptr() as isize)))
-                };
-                String::from_utf16_lossy(&buffer[..read.0 as usize])
-            }, || {
-                let empty = HSTRING::new();
-                unsafe { SendMessageW(edit, WM_SETTEXT, None, Some(LPARAM(empty.as_ptr() as isize))) };
-            })
+            run(
+                "Notepad",
+                window,
+                || {
+                    let mut buffer = [0u16; 4096];
+                    let read = unsafe {
+                        SendMessageW(
+                            edit,
+                            WM_GETTEXT,
+                            Some(WPARAM(buffer.len())),
+                            Some(LPARAM(buffer.as_mut_ptr() as isize)),
+                        )
+                    };
+                    String::from_utf16_lossy(&buffer[..read.0 as usize])
+                },
+                || {
+                    let empty = HSTRING::new();
+                    unsafe {
+                        SendMessageW(
+                            edit,
+                            WM_SETTEXT,
+                            None,
+                            Some(LPARAM(empty.as_ptr() as isize)),
+                        )
+                    };
+                },
+            )
         }
-        None => { println!("Notepad: window not found"); false }
+        None => {
+            println!("Notepad: window not found");
+            false
+        }
     };
     stop(&mut app);
     ok
@@ -67,18 +87,39 @@ fn check_browser(folder: &std::path::Path) -> bool {
     let page = folder.join("page.html");
     std::fs::write(&page, PAGE).unwrap();
     let mut app = Command::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
-        .args(["--no-first-run", "--disable-extensions", "--window-size=700,400"])
-        .arg(format!("--user-data-dir={}", folder.join("profile").display()))
-        .arg(format!("--app=file:///{}", page.display().to_string().replace('\\', "/")))
-        .spawn().unwrap();
+        .args([
+            "--no-first-run",
+            "--disable-extensions",
+            "--window-size=700,400",
+        ])
+        .arg(format!(
+            "--user-data-dir={}",
+            folder.join("profile").display()
+        ))
+        .arg(format!(
+            "--app=file:///{}",
+            page.display().to_string().replace('\\', "/")
+        ))
+        .spawn()
+        .unwrap();
     let ok = match find_window("voxtidy-check:") {
         Some(window) => {
             sleep(Duration::from_millis(1500));
-            run("Browser", window, || decode(title(window).trim_start_matches("voxtidy-check:")), || {})
+            run(
+                "Browser",
+                window,
+                || decode(title(window).trim_start_matches("voxtidy-check:")),
+                || {},
+            )
         }
-        None => { println!("Browser: window not found"); false }
+        None => {
+            println!("Browser: window not found");
+            false
+        }
     };
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &app.id().to_string()]).output();
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &app.id().to_string()])
+        .output();
     let _ = app.wait();
     ok
 }
@@ -97,18 +138,32 @@ fn run(name: &str, window: HWND, read: impl Fn() -> String, clear: impl Fn()) ->
         // Every other round, a hotkey is still held when the paste starts.
         let holder = (round % 2 == 1).then(|| {
             press(VK_LSHIFT, false);
-            std::thread::spawn(|| { sleep(Duration::from_millis(120)); press(VK_LSHIFT, true); })
+            std::thread::spawn(|| {
+                sleep(Duration::from_millis(120));
+                press(VK_LSHIFT, true);
+            })
         });
         let started = Instant::now();
         let result = paste::paste(&text, Some(target));
         let arrived = loop {
-            if read() == text { break true; }
-            if started.elapsed() > Duration::from_secs(2) { break false; }
+            if read() == text {
+                break true;
+            }
+            if started.elapsed() > Duration::from_secs(2) {
+                break false;
+            }
             sleep(Duration::from_millis(3));
         };
         let took = started.elapsed().as_millis();
-        if let Some(h) = holder { h.join().unwrap(); }
-        if arrived { passed += 1; times.push(took); } else { println!("{name} {round}: {result:?}, got {:?}", read()); }
+        if let Some(h) = holder {
+            h.join().unwrap();
+        }
+        if arrived {
+            passed += 1;
+            times.push(took);
+        } else {
+            println!("{name} {round}: {result:?}, got {:?}", read());
+        }
         clear();
         sleep(Duration::from_millis(80));
     }
@@ -132,12 +187,28 @@ fn bring_to_front(window: HWND) {
     }
     let mut class = [0u16; 128];
     let length = unsafe { GetClassNameW(GetForegroundWindow(), &mut class) };
-    println!("(could not get the focus; it is on a {} window)", String::from_utf16_lossy(&class[..length as usize]));
+    println!(
+        "(could not get the focus; it is on a {} window)",
+        String::from_utf16_lossy(&class[..length as usize])
+    );
 }
 
 fn press(vk: VIRTUAL_KEY, up: bool) {
-    let flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
-    let input = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } } };
+    let flags = if up {
+        KEYEVENTF_KEYUP
+    } else {
+        KEYBD_EVENT_FLAGS(0)
+    };
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
     unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
 }
 
@@ -145,8 +216,11 @@ fn find_window(prefix: &str) -> Option<HWND> {
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(12) {
         let mut window = None;
-        while let Ok(next) = unsafe { FindWindowExW(None, window, PCWSTR::null(), PCWSTR::null()) } {
-            if unsafe { IsWindowVisible(next) }.as_bool() && title(next).starts_with(prefix) { return Some(next); }
+        while let Ok(next) = unsafe { FindWindowExW(None, window, PCWSTR::null(), PCWSTR::null()) }
+        {
+            if unsafe { IsWindowVisible(next) }.as_bool() && title(next).starts_with(prefix) {
+                return Some(next);
+            }
             window = Some(next);
         }
         sleep(Duration::from_millis(100));
@@ -165,9 +239,20 @@ fn decode(value: &str) -> String {
     let mut out = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        match (bytes[i], value.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
-            (b'%', Some(byte)) => { out.push(byte); i += 3; }
-            (byte, _) => { out.push(byte); i += 1; }
+        match (
+            bytes[i],
+            value
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok()),
+        ) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
         }
     }
     String::from_utf8_lossy(&out).into_owned()
