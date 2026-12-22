@@ -90,3 +90,6 @@ typings/
 
 # Electron-Forge
 out/
+
+# Rust
+src-tauri/target/
