@@ -17,21 +17,21 @@ VoxTidy is a tiny tray app for people who want to speak anywhere on Windows and 
 
 ### Speed
 
-![Bar chart: 5 seconds of audio take 470 ms, 30 seconds 647 ms, 60 seconds 923 ms and 90 seconds 1,036 ms](docs/images/speed.png)
+![Bar chart: 5 seconds of audio take 0.47 seconds, 30 take 0.65, 60 take 0.92 and 90 take 1.04](docs/images/speed.png)
 
-The time includes compressing the audio, connecting, transcribing and cleaning. Pasting adds the paste delay, 50 ms by default, and the time the other app takes to accept the text.
+The time includes compressing the audio, connecting, transcribing and cleaning. Pasting adds the paste delay, 0.05 seconds by default, and the time the other app takes to accept the text.
 
 <details>
 <summary>All the measurements</summary>
 
 | Audio | Fastest | Median | Slowest |
 |---|---|---|---|
-| 5 s | 425 ms | 470 ms | 529 ms |
-| 10 s | 501 ms | 561 ms | 1,227 ms |
-| 20 s | 517 ms | 590 ms | 696 ms |
-| 30 s | 627 ms | 647 ms | 1,107 ms |
-| 60 s | 824 ms | 923 ms | 950 ms |
-| 90 s | 951 ms | 1,036 ms | 1,506 ms |
+| 5 s | 0.43 s | 0.47 s | 0.53 s |
+| 10 s | 0.50 s | 0.56 s | 1.23 s |
+| 20 s | 0.52 s | 0.59 s | 0.70 s |
+| 30 s | 0.63 s | 0.65 s | 1.11 s |
+| 60 s | 0.82 s | 0.92 s | 0.95 s |
+| 90 s | 0.95 s | 1.04 s | 1.51 s |
 
 Measured with a computer voice in English, using [`speed_check`](src-tauri/examples/speed_check.rs).
 
