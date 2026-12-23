@@ -7,7 +7,8 @@ use tauri::{
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow,
+    HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+    ShowWindow,
 };
 
 use crate::App;
@@ -39,8 +40,13 @@ pub fn show_overlay(app: &AppHandle) {
     };
     app.state::<App>().new_overlay_turn();
     place(app, &window);
-    // Windows' own call, because the usual one could take the focus from the app being typed in.
-    show_native(&window, SW_SHOWNOACTIVATE);
+    let Some(hwnd) = handle(&window) else {
+        return;
+    };
+    // Windows can drop the overlay behind other windows, even while it is still marked as
+    // topmost, so it is brought to the front each time. This never takes the focus.
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+    let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
 }
 
 /// Hides the overlay unless something else has shown it in the meantime.
@@ -53,17 +59,15 @@ pub fn hide_overlay_after(app: &AppHandle, delay: Duration) {
         if state.overlay_turn() != turn || !state.dictation.is_idle() {
             return;
         }
-        if let Some(window) = app.get_webview_window(OVERLAY) {
-            show_native(&window, SW_HIDE);
+        if let Some(hwnd) = app.get_webview_window(OVERLAY).as_ref().and_then(handle) {
+            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
         }
     });
 }
 
-fn show_native(window: &WebviewWindow, command: SHOW_WINDOW_CMD) {
+fn handle(window: &WebviewWindow) -> Option<HWND> {
     // Tauri's handle comes from another version of the `windows` crate.
-    if let Ok(hwnd) = window.hwnd() {
-        let _ = unsafe { ShowWindow(HWND(hwnd.0), command) };
-    }
+    window.hwnd().ok().map(|hwnd| HWND(hwnd.0))
 }
 
 /// Bottom right corner of the screen with the mouse, above the taskbar.

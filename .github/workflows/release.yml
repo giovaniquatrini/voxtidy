@@ -18,15 +18,36 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Pull requests need this job to pass, so it always runs, but it has nothing to test
+      # when only the documentation changed.
+      - name: Look for changes outside the documentation
+        id: changes
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          files=$(git diff --name-only "$BASE...HEAD") || files=unknown
+          if grep -qvE '^(docs/|[^/]+\.md$|\.github/ISSUE_TEMPLATE/)' <<< "$files"; then code=true; else code=false; fi
+          echo "Code changed: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v6
+        if: steps.changes.outputs.code == 'true'
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm test
-      # The Rust code embeds the built interface.
-      - run: npm run build
-      - run: cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
+      - name: Test
+        if: steps.changes.outputs.code == 'true'
+        shell: bash
+        run: |
+          npm ci
+          npm test
+          # The Rust code embeds the built interface.
+          npm run build
+          cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
 
   release:
     if: github.event_name == 'push'

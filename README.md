@@ -9,6 +9,34 @@ Windows voice typing that cleans messy speech before paste.
 
 VoxTidy is a tiny tray app for people who want to speak anywhere on Windows and paste a cleaner transcript into the active app. It records from the microphone, transcribes with Groq Whisper, removes common speech clutter, applies your personal glossary, then copies or pastes the final text.
 
+![A messy spoken sentence and the clean text VoxTidy pasted in an e-mail](docs/images/overview.png)
+
+## How it works
+
+![The three steps: press the hotkey and speak, press it again, and the clean text is pasted](docs/images/steps.png)
+
+### Speed
+
+![Bar chart: 5 seconds of audio take 0.47 seconds, 30 take 0.65, 60 take 0.92 and 90 take 1.04](docs/images/speed.png)
+
+The time includes compressing the audio, connecting, transcribing and cleaning. Pasting adds the paste delay, 0.05 seconds by default, and the time the other app takes to accept the text.
+
+<details>
+<summary>All the measurements</summary>
+
+| Audio | Fastest | Median | Slowest |
+|---|---|---|---|
+| 5 s | 0.43 s | 0.47 s | 0.53 s |
+| 10 s | 0.50 s | 0.56 s | 1.23 s |
+| 20 s | 0.52 s | 0.59 s | 0.70 s |
+| 30 s | 0.63 s | 0.65 s | 1.11 s |
+| 60 s | 0.82 s | 0.92 s | 0.95 s |
+| 90 s | 0.95 s | 1.04 s | 1.51 s |
+
+Measured with a computer voice in English, using [`speed_check`](src-tauri/examples/speed_check.rs).
+
+</details>
+
 ## Why VoxTidy
 
 - Global hotkey for fast dictation.
@@ -33,6 +61,8 @@ Then add your [Groq API key](https://console.groq.com/keys) in Settings, and use
 The files are not digitally signed yet, so Windows may show a warning the first time.
 
 When auto paste is enabled, VoxTidy copies the cleaned transcript to the clipboard and sends `Ctrl+V` to the active Windows app. When disabled, it only copies the cleaned transcript.
+
+![The settings window, with the General and Cleanup tabs](docs/images/settings.png)
 
 ### Coming from VoxTidy 1.x
 
