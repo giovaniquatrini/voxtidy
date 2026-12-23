@@ -1,62 +1,65 @@
 # Contributing to VoxTidy
 
-Thanks for helping improve VoxTidy.
+Bug reports, cleanup examples where VoxTidy removes too much or too little, translations and small fixes are welcome. For a larger change, open an issue first so we can agree on the approach.
 
-## Good First Contributions
+## Set up
 
-- Reproducible Windows bug reports.
-- Cleanup examples where VoxTidy removes too much or too little.
-- Glossary edge cases for names, acronyms, products, and code terms.
-- Small UI fixes that keep the tray app compact.
-- Documentation improvements.
+You need Windows 10 or 11, Node.js 20 or newer, Rust and the Visual Studio C++ build tools.
 
-## Development
-
-```bash
+```
 npm install
-npm start
-npm test
+npm run app
 ```
 
-Before opening a pull request, run:
+Only one copy of the app runs at a time, so close the installed one first.
 
-```bash
+## Test
+
+```
 npm test
+npm run build
+cargo test --lib --manifest-path src-tauri/Cargo.toml
 ```
 
-## Cleanup Changes
+The Rust code embeds the built interface, so run `npm run build` before the first `cargo` command.
 
-Cleanup behavior should preserve meaning. Add or update tests in `scripts/run-cleanup-tests.cjs` for:
+The programs in `src-tauri/examples` check what automated tests cannot: `paste_check` types into real windows, `record_check` uses the microphone and `transcribe_check` calls Groq.
 
-- duplicated words or phrases
-- filler words
-- glossary replacements
-- technical terms that must keep casing
-- fallback behavior when cleanup is disabled
+Cleanup must preserve meaning. When you change it, add a case to the tests at the end of `src-tauri/src/cleanup.rs`.
 
-## Pull Requests
+## Commit messages
 
-- Keep changes focused.
-- Avoid unrelated formatting churn.
-- Include screenshots or a short recording for UI changes.
-- Add user-visible changes to the `[Unreleased]` section of `CHANGELOG.md`.
-- Do not commit API keys, generated release artifacts, or local settings.
+The commit message decides the next version, following [Conventional Commits](https://www.conventionalcommits.org/):
+
+| Message starts with | Use for | Version |
+|---|---|---|
+| `feat:` | something new for users | 2.0.0 → 2.1.0 |
+| `fix:` or `perf:` | a bug fix or a speed improvement | 2.0.0 → 2.0.1 |
+| `feat!:`, or `BREAKING CHANGE:` in the body | something that stops working as before | 2.0.0 → 3.0.0 |
+| `docs:`, `test:`, `refactor:`, `ci:`, `chore:` | everything else | no release |
+
+Messages are in English and describe what changes for the user: they become the release notes.
+
+## Pull requests
+
+- Create a branch such as `feat/short-name` or `fix/short-name`, and open the pull request against `main`. The tests must pass.
+- Keep it focused on one thing. Say what changed and how you tested it, with screenshots for interface changes.
+- Give it a title in the commit format above. Pull requests are squashed, and the title becomes the commit message.
+- Do not include API keys, personal settings or generated files.
 
 ## Releases
 
-VoxTidy follows [Semantic Versioning](https://semver.org/). Before creating a
-release:
+Releases are automatic, so **do not create tags or edit version numbers by hand**. When a commit reaches `main`, GitHub Actions:
 
-1. Move relevant entries from `[Unreleased]` into a versioned section.
-2. Add the release date in `YYYY-MM-DD` format.
-3. Update the comparison links at the bottom of `CHANGELOG.md`.
-4. Update the version in `package.json` and `package-lock.json`.
-5. Run `npm test`.
-6. Commit the release preparation before creating the version tag.
+1. runs the tests;
+2. works out the version from the commits since the last tag (`build/next-version.ps1`);
+3. builds the installer and the portable zip (`build/package.ps1`);
+4. creates the tag and publishes the release.
 
-Changelog entries should describe user-visible behavior. Do not copy commit
-messages directly into the changelog.
+A `feat:` or `fix:` that reaches `main` is therefore published to everyone right away.
+
+`npm run package` builds the same files on your computer, in `release/`.
 
 ## License
 
-By contributing, you agree that your contributions are licensed under GPL-3.0-only.
+By contributing, you agree that your work is released under the [AGPL-3.0](LICENSE).

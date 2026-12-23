@@ -95,3 +95,6 @@ out/
 src-tauri/target/
 src-tauri/gen/
 dist/
+
+# Files made by build/package.ps1
+/release/

@@ -32,8 +32,13 @@
           "PortugueseBR",
           "SpanishInternational"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "../build/installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico"
       }
-    }
-  }
+    },
+    "publisher": "Giovani Quatrini",
+    "homepage": "https://github.com/giovaniquatrini/voxtidy"
+  },
+  "mainBinaryName": "VoxTidy"
 }

@@ -9,7 +9,7 @@ license = "AGPL-3.0-only"
 name = "voxtidy_lib"
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 aes-gcm = "0.10"

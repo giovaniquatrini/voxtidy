@@ -1,7 +1,7 @@
 # VoxTidy
 
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Built with Electron](https://img.shields.io/badge/built%20with-Electron-47848f.svg)](https://www.electronjs.org/)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![Built with Rust and Tauri](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-24c8db.svg)](https://tauri.app/)
 [![Speech engine: Groq](https://img.shields.io/badge/speech-Groq%20Whisper-orange.svg)](https://groq.com/)
 [![Latest release](https://img.shields.io/github/v/release/giovaniquatrini/voxtidy?display_name=tag)](https://github.com/giovaniquatrini/voxtidy/releases/latest)
 
@@ -18,47 +18,37 @@ VoxTidy is a tiny tray app for people who want to speak anywhere on Windows and 
 - Local cleanup for repeated words, filler words, spacing, capitalization, and punctuation.
 - Optional smart cleanup with Groq Chat for heavier rewrite cleanup without changing meaning.
 - Personal glossary for names, products, acronyms, and technical terms.
-- Secure API key storage with Electron `safeStorage`.
-- Windows-first, lightweight, and GPL-3.0.
+- API key encrypted with your Windows account.
+- Windows-first, with a small download, and AGPL-3.0.
 
 ## Install
 
-1. Download the Windows installer from the [latest release](https://github.com/giovaniquatrini/voxtidy/releases/latest).
-2. Launch VoxTidy.
-3. Add your Groq API key in Settings.
-4. Use the tray app or global hotkey to dictate.
+Download one of these from the [latest release](https://github.com/giovaniquatrini/voxtidy/releases/latest):
+
+- **Installer** (`setup.exe`): recommended. It does not ask for administrator rights.
+- **Portable** (`portable.zip`): extract it anywhere and open `VoxTidy.exe`. Settings stay in that folder. The API key is encrypted for your Windows account, so type it again on another computer.
+
+Then add your [Groq API key](https://console.groq.com/keys) in Settings, and use the global hotkey to dictate: once to start, again to finish.
+
+The files are not digitally signed yet, so Windows may show a warning the first time.
 
 When auto paste is enabled, VoxTidy copies the cleaned transcript to the clipboard and sends `Ctrl+V` to the active Windows app. When disabled, it only copies the cleaned transcript.
 
-### Downloads
+### Coming from VoxTidy 1.x
 
-- [Latest Windows release](https://github.com/giovaniquatrini/voxtidy/releases/latest)
-- [All releases and release notes](https://github.com/giovaniquatrini/voxtidy/releases)
-- [Full changelog](CHANGELOG.md)
-
-Each release includes a Windows installer (`Setup.exe`) and a ZIP package.
+The installer replaces the old version. Your settings, glossary and API key are brought over the first time the new one opens.
 
 ## Build From Source
 
-Requirements:
-
-- Node.js 20 or newer
-- Windows for automated paste
-- Groq API key
-
-Commands:
+You need Windows 10 or 11, [Node.js](https://nodejs.org/) 20 or newer, [Rust](https://rustup.rs/) and the Visual Studio C++ build tools.
 
 ```bash
 npm install
-npm start
+npm run app
 npm test
-npm run package
-npm run make
 ```
 
-`npm run make` produces a Windows installer through Electron Forge Squirrel and a Windows ZIP package for portable-style release distribution.
-
-Maintainers publish a release by pushing a version tag such as `v1.0.1`. GitHub Actions tests the project, builds the Windows artifacts, and attaches them to the corresponding GitHub Release.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the Rust tests, commit messages and releases.
 
 ## Cleanup Modes
 
@@ -76,13 +66,13 @@ voxtidy => VoxTidy
 
 ## Privacy
 
-Audio is sent to Groq for transcription. Smart cleanup sends the transcript text to Groq Chat. API keys are stored by the Electron main process using `safeStorage`; non-sensitive preferences stay in renderer `localStorage`.
+Audio is sent to Groq for transcription. Smart cleanup sends the transcript text to Groq Chat. The API key is encrypted by Windows for your account, and the other preferences are in a settings file on your computer.
 
-Local transcription is planned, but it is not part of the first public release.
+Local transcription is planned, but not available yet.
 
 ## Roadmap
 
-- Better first-run onboarding and release screenshots.
+- Better first-run onboarding and screenshots.
 - Local transcription provider behind the same engine interface.
 - Import/export glossary.
 - Per-app profiles for different cleanup behavior.

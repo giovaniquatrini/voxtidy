@@ -22,7 +22,7 @@ assignees: ""
 
 - VoxTidy version:
 - Windows version:
-- Install type: Installer / ZIP / from source
+- Install type: Installer / portable / from source
 - Cleanup mode: Off / Light / Smart
 
 ## Logs or screenshots

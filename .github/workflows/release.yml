@@ -1,41 +1,77 @@
 name: Release
 
+# Every push to main is tested. When it has a feature or a fix, a new version is tagged and published.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+  pull_request:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  windows:
-    name: Build Windows release
+  test:
     runs-on: windows-latest
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # The Rust code embeds the built interface.
+      - run: npm run build
+      - run: cargo test --lib --locked --manifest-path src-tauri/Cargo.toml
+
+  release:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        run: |
+          $version = ./build/next-version.ps1
+          if ($version) { "Releasing $version" } else { 'Nothing to release' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v6
+        if: steps.version.outputs.version
+        with:
+          node-version: 24
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Build the installer and the portable version
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { throw 'npm ci failed' }
+          ./build/package.ps1 -Version $env:VERSION
 
-      - name: Run tests
-        run: npm test
-
-      - name: Build Windows artifacts
-        run: npm run make
-
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            out/make/squirrel.windows/x64/*Setup.exe
-            out/make/zip/win32/x64/*.zip
+      - name: Tag and publish
+        if: steps.version.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $last = git tag --list 'v*' --sort=-v:refname | Select-Object -First 1
+          $range = $last ? "$last..HEAD" : 'HEAD'
+          git log $range --format='- %s' | Where-Object { $_ -match '^- (feat|fix|perf)' } | Set-Content notes.md
+          gh release create "v$env:VERSION" (Get-ChildItem release -File).FullName --target $env:GITHUB_SHA --title "v$env:VERSION" --notes-file notes.md
+          if ($LASTEXITCODE) { throw 'Could not publish the release' }

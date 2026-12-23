@@ -15,7 +15,7 @@
     "dev": "vite",
     "build": "vite build",
     "app": "tauri dev",
-    "package": "tauri build",
+    "package": "powershell -ExecutionPolicy Bypass -File build/package.ps1 -Version 0.0.1",
     "lint": "eslint --ext .ts src",
     "typecheck": "tsc --noEmit",
     "test:i18n": "node scripts/run-i18n-tests.cjs",
