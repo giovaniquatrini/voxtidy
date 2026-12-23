@@ -1,54 +1,39 @@
+import "./ui/styles.css";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import iconUrl from "../../assets/icon-128.png";
 import type { UiLanguage } from "../shared/i18n";
 import {
-  consumeLegacyApiKey,
-  loadSettings,
-  updateSettings,
-  type Settings,
-} from "./settings/store";
-import type { CleanupMode, GlossaryEntry } from "./text/textManager";
-import { createLevelMeter, type LevelMeter } from "./audio/levelMeter";
-import { getSystemLocale, t } from "./i18n";
+  engine,
+  say,
+  type CleanupMode,
+  type GlossaryEntry,
+} from "./engine";
+import { getSystemLocale, setUiLanguage, t } from "./i18n";
 
-type SettingsHandlers = {
-  closeSettings: () => void;
-  onSaved: (settings: Settings) => void | Promise<void>;
-};
+const LEVEL_INTERVAL_MS = 50;
 
-let activeLevelMeter: LevelMeter | null = null;
-let activeModalObserver: MutationObserver | null = null;
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeSettings();
+});
+void showSettings();
 
-function stopLevelMonitoring(): void {
-  activeLevelMeter?.stop();
-  activeLevelMeter = null;
-  activeModalObserver?.disconnect();
-  activeModalObserver = null;
+function closeSettings(): void {
+  void getCurrentWindow().close();
 }
 
-export async function mountSettings({
-  closeSettings,
-  onSaved,
-}: SettingsHandlers): Promise<void> {
-  const modal = document.getElementById("gv-settings-modal");
-  if (!modal) {
-    console.error("Settings modal not found");
-    return;
-  }
+async function showSettings(): Promise<void> {
+  const page = await engine.loadSettings();
+  const cfg = page.settings;
+  setUiLanguage(cfg.uiLanguage);
 
-  // Release any microphone stream left over from a previous open.
-  stopLevelMonitoring();
+  const modal = document.createElement("div");
+  modal.className = "gv-modal";
+  const toastElement = document.createElement("div");
+  toastElement.className = "gv-toast";
+  document.body.replaceChildren(modal, toastElement);
 
-  const cfg = loadSettings();
-  const [savedApiKey, startAtLoginState, appIconResult, microphones] =
-    await Promise.all([
-      loadApiKey(),
-      window.system.getStartAtLogin(),
-      window.system.getAppIcon(),
-      listMicrophones(),
-    ]);
 
-  modal.replaceChildren();
-
-  const apiKey = input("password", savedApiKey);
+  const apiKey = input("password", page.apiKey);
   apiKey.autocomplete = "off";
   const hotkey = input("text", cfg.hotkey);
   const pasteDelay = input("number", String(cfg.autoPasteDelayMs));
@@ -77,14 +62,11 @@ export async function mountSettings({
 
   const microphone = select([
     ["", t("microphoneDefault")],
-    ...microphones.map(
-      (device, index): [string, string] => [
-        device.deviceId,
-        device.label || t("microphoneFallback", { index: index + 1 }),
-      ]
-    ),
+    ...page.microphones.map((name): [string, string] => [name, name]),
   ]);
-  microphone.value = cfg.micDeviceId ?? "";
+  microphone.value = cfg.microphone ?? "";
+  // The saved microphone may be unplugged; the default one is used then.
+  if (microphone.selectedIndex < 0) microphone.value = "";
 
   const levelMask = document.createElement("div");
   levelMask.className = "gv-level-mask";
@@ -103,30 +85,23 @@ export async function mountSettings({
   };
 
   const autoPaste = checkbox(cfg.autoPaste);
-  const startAtLogin = checkbox(
-    startAtLoginState.ok && startAtLoginState.enabled
-  );
-  startAtLogin.disabled =
-    !startAtLoginState.ok || !startAtLoginState.available;
+  const startAtLogin = checkbox(page.startAtLogin);
   const autoPunctuation = checkbox(cfg.autoPunctuation);
   const glossary = textarea(formatGlossary(cfg.glossary));
   glossary.placeholder = t("glossaryPlaceholder");
 
   const header = document.createElement("header");
   header.className = "gv-settings-header";
+  header.dataset.tauriDragRegion = "";
 
   const identity = document.createElement("div");
   identity.className = "gv-settings-identity";
   const logo = document.createElement("div");
   logo.className = "gv-settings-logo";
-  if (appIconResult.ok) {
-    const image = document.createElement("img");
-    image.src = appIconResult.dataUrl;
-    image.alt = "";
-    logo.appendChild(image);
-  } else {
-    logo.textContent = "V";
-  }
+  const image = document.createElement("img");
+  image.src = iconUrl;
+  image.alt = "";
+  logo.appendChild(image);
   const heading = document.createElement("div");
   const title = document.createElement("h1");
   title.textContent = `${t("appName")} ${t("settingsTitle")}`;
@@ -197,7 +172,7 @@ export async function mountSettings({
     switchField(t("autoPaste"), t("autoPasteHelp"), autoPaste),
     switchField(
       t("startWithWindows"),
-      startAtLogin.disabled ? t("packagedOnly") : t("startWithWindowsHelp"),
+      t("startWithWindowsHelp"),
       startAtLogin
     )
   );
@@ -253,42 +228,24 @@ export async function mountSettings({
   save.onclick = async () => {
     setSaving(true);
     try {
-      const keyResult = await window.groqvoice.setApiKey(apiKey.value.trim());
-      if ("error" in keyResult) {
-        toast(keyResult.error);
-        return;
-      }
-
-      const next = updateSettings({
-        uiLanguage: interfaceLanguage.value as UiLanguage,
-        hotkey: hotkey.value.trim() || "Control+Space",
-        language: transcriptionLanguage.value || null,
-        autoPaste: autoPaste.checked,
-        autoPasteDelayMs: clamp(Number(pasteDelay.value), 50, 500),
-        autoPunctuation: autoPunctuation.checked,
-        cleanupMode: selectedMode(modeInputs),
-        glossary: parseGlossary(glossary.value),
-        micDeviceId: microphone.value || null,
-      });
-
-      const hotkeyResult = await window.system.setHotkey(next.hotkey);
-      if ("error" in hotkeyResult) {
-        toast(hotkeyResult.error);
-        return;
-      }
-
-      if (!startAtLogin.disabled) {
-        const startupResult = await window.system.setStartAtLogin(
-          startAtLogin.checked
-        );
-        if ("error" in startupResult) {
-          toast(startupResult.error);
-          return;
-        }
-      }
-
+      await engine.saveSettings(
+        {
+          uiLanguage: interfaceLanguage.value as UiLanguage,
+          hotkey: hotkey.value,
+          language: transcriptionLanguage.value || null,
+          autoPaste: autoPaste.checked,
+          autoPasteDelayMs: Math.round(Number(pasteDelay.value)) || 0,
+          autoPunctuation: autoPunctuation.checked,
+          cleanupMode: selectedMode(modeInputs),
+          glossary: parseGlossary(glossary.value),
+          microphone: microphone.value || null,
+        },
+        apiKey.value,
+        startAtLogin.checked
+      );
       closeSettings();
-      await onSaved(next);
+    } catch (error) {
+      toast(say(error));
     } finally {
       setSaving(false);
     }
@@ -296,19 +253,17 @@ export async function mountSettings({
 
   modal.append(header, tabList, content, footer);
 
-  activeLevelMeter = createLevelMeter({ onLevel: setLevel });
-  void activeLevelMeter.setDevice(microphone.value || null);
-  microphone.onchange = () =>
-    void activeLevelMeter?.setDevice(microphone.value || null);
+  const previewMicrophone = (): Promise<unknown> =>
+    engine
+      .previewMicrophone(microphone.value || null)
+      .catch((error: unknown) => toast(say(error)));
+  microphone.onchange = previewMicrophone;
+  void previewMicrophone();
+  window.setInterval(() => {
+    void engine.previewLevel().then(setLevel);
+  }, LEVEL_INTERVAL_MS);
 
-  // Every close path removes the "open" class; use it to release the mic.
-  activeModalObserver = new MutationObserver(() => {
-    if (!modal.classList.contains("open")) stopLevelMonitoring();
-  });
-  activeModalObserver.observe(modal, {
-    attributes: true,
-    attributeFilter: ["class"],
-  });
+  if (!page.hotkeyActive) toast(t("hotkeyUnavailable"));
 
   function setSaving(saving: boolean) {
     save.disabled = saving;
@@ -486,60 +441,10 @@ function localeName(locale: string): string {
   return t("languageEnglish");
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
 function toast(message: string): void {
   const element = document.querySelector(".gv-toast") as HTMLElement | null;
   if (!element) return;
   element.textContent = message;
   element.classList.add("show");
-  setTimeout(() => element.classList.remove("show"), 2200);
-}
-
-async function listMicrophones(): Promise<MediaDeviceInfo[]> {
-  if (!navigator.mediaDevices?.enumerateDevices) return [];
-
-  try {
-    let inputs = filterMicrophones(
-      await navigator.mediaDevices.enumerateDevices()
-    );
-
-    // Device labels are hidden until microphone permission is granted once.
-    if (inputs.some((device) => !device.label)) {
-      const stream: MediaStream | null = await navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .catch(() => null);
-      stream?.getTracks().forEach((track) => track.stop());
-      inputs = filterMicrophones(
-        await navigator.mediaDevices.enumerateDevices()
-      );
-    }
-
-    return inputs;
-  } catch {
-    return [];
-  }
-}
-
-function filterMicrophones(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
-  return devices.filter(
-    (device) =>
-      device.kind === "audioinput" &&
-      Boolean(device.deviceId) &&
-      device.deviceId !== "default" &&
-      device.deviceId !== "communications"
-  );
-}
-
-async function loadApiKey(): Promise<string> {
-  const current = await window.groqvoice.getApiKey();
-  if (current.ok && current.apiKey) return current.apiKey;
-
-  const legacy = consumeLegacyApiKey();
-  if (!legacy) return "";
-
-  const migrated = await window.groqvoice.setApiKey(legacy);
-  return migrated.ok ? legacy : "";
+  setTimeout(() => element.classList.remove("show"), 4000);
 }

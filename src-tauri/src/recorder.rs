@@ -20,6 +20,15 @@ pub fn microphones() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Height of a level bar, from 0 to 1, for a peak on a -60 to 0 dB scale.
+pub fn level(peak: f32) -> f32 {
+    if peak <= 0.0 {
+        0.0
+    } else {
+        (1.0 + 20.0 * peak.log10() / 60.0).clamp(0.0, 1.0)
+    }
+}
+
 pub struct Recorder {
     stop: Sender<()>,
     thread: JoinHandle<()>,
@@ -54,6 +63,11 @@ impl Recorder {
     /// Loudest sample since the last call, from 0 to 1.
     pub fn take_peak(&self) -> f32 {
         f32::from_bits(self.level.swap(0, Ordering::Relaxed))
+    }
+
+    /// Forgets what was recorded so far; used when only the level matters.
+    pub fn discard(&self) {
+        self.audio.lock().unwrap().output.clear();
     }
 
     /// Stops and returns the samples, or an error if the microphone failed before any audio came.

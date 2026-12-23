@@ -1,6 +1,6 @@
 //! Cleans each JSON string read from stdin, to compare with other implementations.
 use std::io::BufRead;
-use voxtidy::cleanup::{Mode, clean};
+use voxtidy_lib::cleanup::{Mode, clean};
 
 fn main() {
     for line in std::io::stdin().lock().lines() {

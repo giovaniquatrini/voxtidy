@@ -27,11 +27,4 @@ assert.equal(detectSupportedLocale("fr-FR"), "en");
 assert.equal(resolveUiLocale("system", "pt-BR"), "pt-BR");
 assert.equal(resolveUiLocale("es", "pt-BR"), "es");
 assert.equal(translate("pt-BR", "settings"), "Configurações");
-assert.equal(
-  translate("en", "shortcutRegistrationFailed", {
-    shortcut: "Control+Space",
-  }),
-  'Failed to register "Control+Space"'
-);
-
 console.log("i18n tests passed");

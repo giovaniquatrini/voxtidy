@@ -7,7 +7,7 @@ use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use voxtidy::paste::{self, Target};
+use voxtidy_lib::paste::{self, Target};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::CountClipboardFormats;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;

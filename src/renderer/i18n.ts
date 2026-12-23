@@ -1,4 +1,5 @@
 import {
+  detectSupportedLocale,
   resolveUiLocale,
   translate,
   type MessageKey,
@@ -6,16 +7,8 @@ import {
   type UiLanguage,
 } from "../shared/i18n";
 
-let systemLocale: SupportedLocale = "en";
+const systemLocale = detectSupportedLocale(navigator.language);
 let preference: UiLanguage = "system";
-
-export function configureI18n(
-  detectedSystemLocale: SupportedLocale,
-  uiLanguage: UiLanguage
-): void {
-  systemLocale = detectedSystemLocale;
-  preference = uiLanguage;
-}
 
 export function setUiLanguage(uiLanguage: UiLanguage): void {
   preference = uiLanguage;
@@ -29,9 +22,6 @@ export function getCurrentLocale(): SupportedLocale {
   return resolveUiLocale(preference, systemLocale);
 }
 
-export function t(
-  key: MessageKey,
-  params?: Record<string, string | number>
-): string {
-  return translate(getCurrentLocale(), key, params);
+export function t(key: MessageKey): string {
+  return translate(getCurrentLocale(), key);
 }

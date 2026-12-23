@@ -1,13 +1,5 @@
+import type { OverlayState } from "../engine";
 import { t } from "../i18n";
-
-export type OverlayState =
-  | "idle"
-  | "recording"
-  | "sending"
-  | "cleaning"
-  | "pasting"
-  | "done"
-  | "error";
 
 export type OverlayUI = {
   root: HTMLElement;
@@ -18,15 +10,13 @@ export type OverlayUI = {
   setToast: (msg: string) => void;
   setLevel: (level: number) => void;
   showLevel: (visible: boolean) => void;
-  openSettings: () => void;
-  closeSettings: () => void;
-  isSettingsOpen: () => boolean;
   refreshLanguage: () => void;
 };
 
 export function createOverlay(): OverlayUI {
   const root = document.createElement("div");
   root.className = "gv-root";
+  root.dataset.tauriDragRegion = "";
 
   const mic = document.createElement("button");
   mic.className = "gv-btn gv-mic";
@@ -66,11 +56,6 @@ export function createOverlay(): OverlayUI {
   levelBarMask.className = "gv-level-bar-mask";
   levelBar.appendChild(levelBarMask);
   root.appendChild(levelBar);
-
-  const modal = document.createElement("div");
-  modal.className = "gv-modal";
-  modal.id = "gv-settings-modal";
-  root.appendChild(modal);
 
   document.body.replaceChildren(root);
 
@@ -125,21 +110,6 @@ export function createOverlay(): OverlayUI {
     if (!visible) setLevel(0);
   }
 
-  function openSettings() {
-    modal.classList.add("open");
-    void window.system.enableFocus();
-  }
-
-  function closeSettings() {
-    if (!isSettingsOpen()) return;
-    modal.classList.remove("open");
-    void window.system.disableFocus();
-  }
-
-  function isSettingsOpen() {
-    return modal.classList.contains("open");
-  }
-
   return {
     root,
     setState,
@@ -149,9 +119,6 @@ export function createOverlay(): OverlayUI {
     setToast,
     setLevel,
     showLevel,
-    openSettings,
-    closeSettings,
-    isSettingsOpen,
     refreshLanguage,
   };
 }

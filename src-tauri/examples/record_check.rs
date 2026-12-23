@@ -1,7 +1,7 @@
 //! Records the default microphone for three seconds and prints only measurements; no audio is saved.
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use voxtidy::recorder::{Recorder, encode_flac};
+use voxtidy_lib::recorder::{Recorder, encode_flac};
 
 fn main() {
     // With a path, writes a test tone there so another program can check the file format.

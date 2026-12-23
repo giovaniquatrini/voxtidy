@@ -25,7 +25,7 @@ static FILLERS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
         regex(
             r"(?i)\b(tipo assim|tipo|né|ne|ah|hã|hum|entao|então|basicamente|literalmente)\b[\s,]*",
         ),
-        regex(r"(?i)\b(you know|like|um|uh|erm|basically|literally)\b[\s,]*"),
+        regex(r"(?i)\b(you know|like|uh|erm|basically|literally)\b[\s,]*"),
     ]
 });
 /// What is left when a filler was the last thing before the punctuation: "legal, né?".
